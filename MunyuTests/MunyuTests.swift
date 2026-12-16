@@ -121,7 +121,7 @@ final class StageTests: XCTestCase {
     private func range(from s: IslandSurface, rise: Float, gravity: Float) -> Float {
         let v: Float = s.candy == nil ? 10.6 : 13.05
         let d = v * v - 2 * gravity * (rise + 0.15)
-        guard d > 0 else { return -1 }
+        guard d > 0 else { return -.infinity }
         // The stick needs about a tenth of a second to take effect.
         return 5.65 * ((v + sqrt(d)) / gravity - 0.1) * 0.85
     }
@@ -147,7 +147,7 @@ final class StageTests: XCTestCase {
             }
             let needed = stage.drops + [stage.summit] + [stage.secret].compactMap { $0 }
             XCTAssertEqual(needed.filter { !reached.contains($0) }, [], "\(stage.id)")
-            XCTAssertEqual(stage.surfaces.indices.filter { !reached.contains($0) }, [], "\(stage.id)")
+            XCTAssertEqual(stage.surfaces.indices.filter { !reached.contains($0) }, stage.towers, "\(stage.id)")
         }
     }
 
@@ -198,5 +198,44 @@ final class StageTests: XCTestCase {
         XCTAssertEqual(StarBook.opening(in: store), .hub)
         XCTAssertTrue(StarBook.has(.goal, .island, in: store))
         store.removePersistentDomain(forName: "StageTests")
+    }
+}
+
+final class JumpTrickTests: XCTestCase {
+    func testThirdTimedJumpIsATripleJump() {
+        var chain = JumpChain()
+        XCTAssertEqual(chain.jump(pressed: 0, released: 0.1, landed: -5, running: true), 1)
+        XCTAssertEqual(chain.jump(pressed: 1.1, released: 1.2, landed: 1, running: true), 2)
+        XCTAssertEqual(chain.jump(pressed: 2.1, released: 2.2, landed: 2, running: true), 3)
+        XCTAssertEqual(chain.jump(pressed: 3.1, released: 3.2, landed: 3, running: true), 1)
+    }
+
+    func testChainBreaks() {
+        func second(wait: Double, hold: Double, running: Bool) -> Int {
+            var chain = JumpChain()
+            _ = chain.jump(pressed: 0, released: 0.1, landed: -5, running: true)
+            return chain.jump(pressed: 1 + wait, released: 1 + wait + hold, landed: 1, running: running)
+        }
+        XCTAssertEqual(second(wait: 0.1, hold: 0.1, running: true), 2)
+        XCTAssertEqual(second(wait: 0.4, hold: 0.1, running: true), 1, "間が空いた")
+        XCTAssertEqual(second(wait: 0.1, hold: 0.8, running: true), 1, "長押しは大ジャンプ")
+        XCTAssertEqual(second(wait: 0.1, hold: 0.1, running: false), 1, "止まっている")
+    }
+
+    func testOneWallCannotBeClimbedAlone() {
+        var wall = WallHold()
+        XCTAssertNil(wall.kick(at: 0))
+        wall.touch(1, normal: .init(1, 0), at: 0)
+        XCTAssertNil(wall.kick(at: 0.5), "離れてから時間がたった")
+        XCTAssertEqual(wall.kick(at: 0.1), .init(1, 0))
+        wall.spend()
+        wall.touch(1, normal: .init(1, 0), at: 1)
+        XCTAssertNil(wall.kick(at: 1))
+        XCTAssertFalse(wall.slides(at: 1))
+        wall.touch(2, normal: .init(-1, 0), at: 2)
+        XCTAssertEqual(wall.kick(at: 2), .init(-1, 0))
+        wall.spend()
+        wall.touch(1, normal: .init(1, 0), at: 3)
+        XCTAssertEqual(wall.kick(at: 3), .init(1, 0))
     }
 }

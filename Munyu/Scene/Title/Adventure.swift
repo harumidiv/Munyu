@@ -65,6 +65,12 @@ final class IslandView: SCNView {
   private var checkpoint = 0
   /// Seconds since the rider began a press in midair.
   private var slam: Float?
+  private var chain = JumpChain()
+  private var wall = WallHold()
+  /// Seconds until the stick takes over again after a wall kick.
+  private var kickDrift: Float = 0
+  /// Seconds into the somersault of a triple jump.
+  private var flip: Float?
   private var bufferedUntil = -10.0
   private var held: Double?, landed = -10.0
   private var launched = -10.0
@@ -198,7 +204,7 @@ final class IslandView: SCNView {
         else { return }
         self.say(
           self.stage.isCourse
-            ? "スターは3つ！ ゴール・敵の全滅・どこかに隠れた1つ" : "空中でもう一度ジャンプを押すと「むにゅプレス」！", seconds: 4)
+            ? "スターは3つ！ ゴール・敵の全滅・どこかに隠れた1つ" : "走りながら着地に合わせてジャンプを3回！ 3段ジャンプになるよ", seconds: 5)
       }
     }
     cover.backgroundColor = tint(theme.haze)
@@ -343,6 +349,9 @@ final class IslandView: SCNView {
       },
       UIAction(title: "操作方法", image: UIImage(systemName: "hand.draw")) { [weak self] _ in
         self?.say("左で移動・右長押しで大ジャンプ・空中で押すとむにゅプレス", seconds: 7)
+      },
+      UIAction(title: "ジャンプの技", image: UIImage(systemName: "figure.jumprope")) { [weak self] _ in
+        self?.say("走って着地のたびにポン・ポン・ポン！で3段ジャンプ・壁に触れてもう一度で壁キック", seconds: 8)
       },
       UIAction(title: "敵の倒し方", image: UIImage(systemName: "crown")) { [weak self] _ in
         self?.say("金色は踏んでOK！ もちは2回、王冠は3回。トゲにはプレス", seconds: 6)
@@ -628,6 +637,7 @@ final class IslandView: SCNView {
 
   private func finish(_ state: Outcome) {
     outcome = state
+    resetTricks()
     pauseInput()
     for control in hud { control.isHidden = true }
     bossLabel.isHidden = true
@@ -711,6 +721,7 @@ final class IslandView: SCNView {
     orbit = IslandCamera()
     knockback = .zero
     slam = nil
+    resetTricks()
     bufferedUntil = -10
     grace = key == 0 ? 0 : 1.3
     lastSafeTime = CACurrentMediaTime()
@@ -739,7 +750,7 @@ final class IslandView: SCNView {
         jumpTouch = touch
         if floorID != nil || CACurrentMediaTime() - lastSafeTime < 0.12 {
           beginCharge(at: CACurrentMediaTime())
-        } else {
+        } else if !kickWall(at: CACurrentMediaTime()) {
           beginSlam()
         }
       } else if lookTouch == nil {
@@ -794,7 +805,7 @@ final class IslandView: SCNView {
         }
         held = nil
         if floorID != nil || now - lastSafeTime < 0.12 {
-          launch(charge: min(1, Float(now - began) / 0.82), at: now)
+          jump(charge: min(1, Float(now - began) / 0.82), pressed: began, at: now)
         }
       }
     }
@@ -804,6 +815,59 @@ final class IslandView: SCNView {
     held = now
     phase = 0
     fx.play(world.surfaces[lastSurface].candy?.sound ?? 0, 0)
+  }
+
+  private func resetTricks() {
+    chain = JumpChain()
+    wall = WallHold()
+    kickDrift = 0
+    flip = nil
+  }
+
+  /// A jump from the button, which may continue a run of well timed jumps.
+  private func jump(charge: Float, pressed: Double, at now: Double) {
+    let count = chain.jump(pressed: pressed, released: now, landed: landed, running: orbit.speed > 0.4)
+    launch(charge: max(charge, JumpChain.charge[count - 1]), at: now, boost: JumpChain.boost[count - 1])
+    guard count == 3 else { return }
+    flip = 0
+    fx.munyu()
+    ripple(at: position.at(y + 0.06))
+  }
+
+  private func kickWall(at now: Double) -> Bool {
+    guard slam == nil, let normal = wall.kick(at: now) else { return false }
+    // Close to the ground the button belongs to the next jump.
+    let floor = world.surfaces.filter { $0.contains(position) && $0.height <= y }.map(\.height).max()
+    if let floor, y - floor < 0.5 { return false }
+    wall.spend()
+    chain = JumpChain()
+    flip = nil
+    // Round walls would send every kick a little further off course, so aim
+    // at the middle of a wall waiting on the other side.
+    var aim = normal
+    var nearest: Float = 5
+    for s in world.surfaces where s.candy == nil && !s.bridge && s.height > y + 0.04 {
+      let delta = s.center - position
+      let distance = simd_length(delta)
+      guard distance - s.radius < nearest, simd_dot(delta / max(0.001, distance), normal) > 0.6
+      else { continue }
+      nearest = distance - s.radius
+      aim = delta / distance
+    }
+    velocity = aim * WallHold.push
+    velocityY = WallHold.lift
+    knockback = .zero
+    kickDrift = WallHold.drift
+    heading = atan2(aim.x, aim.y)
+    launched = now
+    launchDepth = 0.8
+    stickyStart = nil
+    lastSafeTime = -1
+    bufferedUntil = -10
+    let contact = position - normal * 0.25
+    spray(.init(1, 0.95, 0.82), at: contact.at(y + 0.3), shards: false)
+    fx.play(1, 3)
+    return true
   }
 
   private func launch(charge: Float, at now: Double, boost: Float = 0) {
@@ -825,6 +889,9 @@ final class IslandView: SCNView {
     let floor = world.surfaces.filter { $0.contains(position) && $0.height <= y }
       .map(\.height).max()
     guard let floor, y - floor > 0.9 else { return }
+    // In the middle of a triple jump, an early tap is meant for the landing.
+    if chain.count > 0, orbit.speed > 0.4, velocityY < 0, y - floor < -velocityY * 0.15 { return }
+    chain = JumpChain()
     slam = 0
     velocity = .zero
     knockback = .zero
@@ -904,7 +971,11 @@ final class IslandView: SCNView {
     lastSurface = key
     lastSafeTime = time
     landed = time
+    wall = WallHold()
+    kickDrift = 0
+    flip = nil
     if s.candy == nil && !s.bridge { checkpoint = key }
+    if let lesson = stage.lessons[key] { say(lesson, seconds: 5) }
     guard let candy = s.candy else {
       fx.play(0, 0)
       return
@@ -955,11 +1026,15 @@ final class IslandView: SCNView {
 
   private func movePlayer(_ dt: Float, _ now: Double) {
     let direction = orbit.direction
-    let speed: Float = held == nil && slam == nil ? 5.65 : 0
+    // A quick tap between chained jumps keeps the run going.
+    let rolling = held.map { chain.continues(pressed: $0, at: now, landed: landed) } ?? true
+    let speed: Float = rolling && slam == nil ? 5.65 : 0
     let onCake = floorID.map { world.surfaces[$0].candy == nil } ?? false
-    let acceleration: Float = floorID == nil ? 10 : onCake ? stage.grip : 18
+    let acceleration: Float =
+      kickDrift > 0 ? 0.8 : floorID == nil ? 10 : onCake ? stage.grip : 18
+    kickDrift = max(0, kickDrift - dt)
     velocity += (direction * speed - velocity) * min(1, dt * acceleration)
-    if simd_length_squared(direction) > 0.01 {
+    if simd_length_squared(direction) > 0.01 && kickDrift == 0 {
       let turn = atan2(direction.x, direction.y) - heading
       heading += atan2(sin(turn), cos(turn)) * min(1, dt * 16)
     }
@@ -987,21 +1062,29 @@ final class IslandView: SCNView {
     if held != nil, let key = floorID, world.surfaces[key].candy != nil {
       next += (world.surfaces[key].center - next) * min(1, dt * 5)
     }
-    for solid in world.solids where y < solid.top {
+    for (id, solid) in world.solids.enumerated() where y < solid.top {
       let delta = next - solid.center
       let distance = simd_length(delta)
       if distance < solid.radius + 0.21 {
-        next = solid.center + delta / max(distance, 0.001) * (solid.radius + 0.21)
+        let normal = delta / max(distance, 0.001)
+        next = solid.center + normal * (solid.radius + 0.21)
+        // Tree trunks are too thin to push off from.
+        if solid.radius > 0.5 { touchWall(-1 - id, normal, now) }
       }
     }
     // Sweep down through the highest floor underfoot. Raised tiers also act
     // as walls until the jump clears their lip.
     var support: Int?
     let stepUp: Float = floorID == nil ? 0.04 : 0.65
-    for s in world.surfaces where s.height > y + stepUp {
-      guard !s.bridge && s.contains(next) else { continue }
+    for (id, s) in world.surfaces.enumerated() where s.height > y + stepUp {
+      // Keep the rider's belly out of the cake while airborne.
+      let belly: Float = floorID == nil && s.candy == nil ? 0.26 : 0
+      guard !s.bridge && s.contains(next, margin: belly) else { continue }
       let delta = next - s.center
-      next = s.center + delta / max(0.001, simd_length(delta)) * (s.radius + 0.001)
+      let distance = simd_length(delta)
+      let normal = delta / max(0.001, distance)
+      next = s.center + normal * max(s.radius + 0.001, min(s.radius + belly, distance + 4 * dt))
+      if s.candy == nil && y > s.height - world.depth(s) - 0.3 { touchWall(id, normal, now) }
     }
     position = next
     for (id, s) in world.surfaces.enumerated()
@@ -1011,6 +1094,7 @@ final class IslandView: SCNView {
     }
     let previousY = y
     velocityY -= stage.gravity * dt
+    if slam == nil && wall.slides(at: now) { velocityY = max(velocityY, -WallHold.slide) }
     if let time = slam {
       // Hang for a moment, then drop.
       slam = time + dt
@@ -1032,7 +1116,7 @@ final class IslandView: SCNView {
           if jumpTouch != nil && held == nil {
             beginCharge(at: now)
           } else if now < bufferedUntil {
-            launch(charge: 0, at: now)
+            jump(charge: 0, pressed: now, at: now)
           }
         }
       }
@@ -1058,6 +1142,17 @@ final class IslandView: SCNView {
       shadow.simdPosition = position.at(s.height + 0.018)
       shadow.opacity = CGFloat(0.23 / max(1, 1 + (y - s.height) * 0.55))
       shadow.isHidden = s.candy != nil && floorID != nil
+    }
+  }
+
+  private func touchWall(_ id: Int, _ normal: GroundPoint, _ now: Double) {
+    // Only a rider heading into the wall holds on to it.
+    guard floorID == nil, slam == nil, simd_dot(velocity, normal) < -1.2 else { return }
+    wall.touch(id, normal: normal, at: now)
+    kickDrift = 0
+    if wall.slides(at: now) && velocityY < 0 {
+      heading = atan2(-normal.x, -normal.y)
+      if flip != nil { flip = nil }
     }
   }
 
@@ -1124,6 +1219,17 @@ final class IslandView: SCNView {
     hero.simdPosition = position.at(y - sink + 0.19 * step)
     hero.simdEulerAngles = .init(
       0.075 * gait, heading + 2 * .pi * min(1, (slam ?? 0) / 0.14), gait * 0.065 * sin(walk))
+    if let t = flip {
+      // Two forward somersaults around the belly instead of the feet.
+      let turn = min(1, t / 0.75)
+      let spin =
+        simd_quatf(angle: heading, axis: .init(0, 1, 0))
+        * simd_quatf(angle: 4 * .pi * turn * (2 - turn), axis: .init(1, 0, 0))
+      let belly = SIMD3<Float>(0, 0.8, 0)
+      hero.simdOrientation = spin
+      hero.simdPosition += belly - spin.act(belly)
+      flip = turn < 1 ? t + dt : nil
+    }
     rider.pose(compression: squash + 0.33 * gait * (1 - step), speed: velocityY, time: playTime)
     hero.opacity = grace > 0 && sin(playTime * 21) > 0 ? 0.53 : 1
     strand.isHidden = true
@@ -1244,6 +1350,7 @@ extension IslandView {
       stickyStart = nil
       knockback = .zero
       held = nil
+      resetTricks()
       let metal = enemy is IronGuard
       spray(
         metal ? .init(1, 0.76, 0.29) : .init(1, 0.66, 0.8), at: enemy.position.at(lid - 0.14),
@@ -1270,9 +1377,53 @@ extension IslandView {
     floorID = nil
     held = nil
     slam = nil
+    resetTricks()
     lastSafeTime = -1
     say(enemy.hint, seconds: 2)
     return true
+  }
+}
+
+/// Counts jumps that follow each other closely: hop, higher hop, somersault.
+struct JumpChain {
+  static let charge: [Float] = [0, 0.7, 1]
+  static let boost: [Float] = [0, 0.6, 2.4]
+  /// How long after a landing the next press still counts, and how long it may last.
+  static let window = 0.25, tap = 0.3
+  private(set) var count = 0
+
+  func continues(pressed: Double, at now: Double, landed: Double) -> Bool {
+    count > 0 && pressed - landed < Self.window && now - pressed < Self.tap
+  }
+
+  /// Returns which jump of the chain this is, from 1 to 3.
+  mutating func jump(pressed: Double, released: Double, landed: Double, running: Bool) -> Int {
+    let next = running && continues(pressed: pressed, at: released, landed: landed) ? count + 1 : 1
+    count = next % 3
+    return next
+  }
+}
+
+/// Remembers the wall the rider leans on. The same wall works only once until
+/// another wall or the ground is touched, so a single cliff cannot be climbed.
+struct WallHold {
+  static let push: Float = 6.2, lift: Float = 10.2, drift: Float = 0.24, slide: Float = 2.6
+  static let memory = 0.16
+  private var id: Int?, spent: Int?
+  private var normal = GroundPoint.zero
+  private var time = -10.0
+
+  mutating func touch(_ id: Int, normal: GroundPoint, at now: Double) {
+    if id != spent { spent = nil }
+    (self.id, self.normal, time) = (id, normal, now)
+  }
+  func slides(at now: Double) -> Bool { id != nil && id != spent && now - time < 0.05 }
+  func kick(at now: Double) -> GroundPoint? {
+    id != nil && id != spent && now - time < Self.memory ? normal : nil
+  }
+  mutating func spend() {
+    spent = id
+    time = -10
   }
 }
 

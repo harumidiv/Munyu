@@ -86,6 +86,10 @@ struct Stage {
   /// Where to come back to when the centre of a checkpoint is occupied.
   var returns = [Int: GroundPoint]()
   var gravity: Float = 22
+  /// Shown on landing on a surface.
+  var lessons = [Int: String]()
+  /// Towers that can only be climbed by kicking from one to the other.
+  var towers = [Int]()
   /// How quickly the rider's speed follows the stick on cake.
   var grip: Float = 18
   /// Falling costs a heart instead of only a walk back.
@@ -160,6 +164,10 @@ extension Stage {
       .init(center: .init(0, -13), radius: 7.6, height: 0.55),
       .init(center: .init(-3.1, 3.4), radius: 1.3, height: 0.56, candy: .jelly(0x3cc5ff)),
       .init(center: .init(3.1, 3.4), radius: 1.3, height: 0.56, candy: .macaron(0xff83a6)),
+      // A practice ground for wall kicks.
+      .init(center: .init(-13.4, -7.6), radius: 4.2, height: 0.35),
+      .init(center: .init(-15.85, -8.4), radius: 1.45, height: 5.6),
+      .init(center: .init(-10.95, -8.4), radius: 1.45, height: 5.6),
     ],
     trees: [
       .init(-8, -0.5, on: 0, 0x64ba62), .init(8, -0.5, on: 0, 0x64ba62),
@@ -171,7 +179,12 @@ extension Stage {
       .init(center: .init(5.3, -3), stage: .ice, angle: -0.72),
       .init(center: .init(7.3, 3.2), stage: .chocolate, angle: -1.35),
       .init(center: .init(0, -12.6), stage: .night, angle: 0),
-    ])
+    ],
+    lessons: [
+      4: "壁キックの練習場！ 2本の塔の間で、壁に触れたらもう一度ジャンプ",
+      5: "壁キック成功！ コースの崖でも使えるよ", 6: "壁キック成功！ コースの崖でも使えるよ",
+    ],
+    towers: [5, 6])
 }
 
 // MARK: Course 1, the windmill island

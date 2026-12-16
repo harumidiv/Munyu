@@ -135,7 +135,7 @@ final class CandyIsland {
     part(parent, SCNBox(width: w, height: h, length: d, chamferRadius: 0.055), color, p)
   }
 
-  private func depth(_ s: IslandSurface) -> Float {
+  func depth(_ s: IslandSurface) -> Float {
     stage.floating ? min(2.2, s.height + 1.18) : s.height + 1.18
   }
 
