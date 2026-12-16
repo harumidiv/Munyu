@@ -166,7 +166,7 @@ final class Feedback: @unchecked Sendable {
   private var speech: AVAudioPlayer?
 
   /// Sounds that stand apart from the three materials, by their waveform.
-  private enum Cue: Int, CaseIterable { case shell = 4, metal, charge, footstep, squish }
+  private enum Cue: Int, CaseIterable { case shell = 4, metal, charge, footstep, squish, stomp }
   private static func key(_ material: Int, _ phase: Int) -> Int { phase * 3 + material }
 
   init() {
@@ -183,11 +183,21 @@ final class Feedback: @unchecked Sendable {
           self.clips[Self.key(m, phase)] = clip
         }
       }
+      // The recordings are louder than the synthesized sounds.
+      for (cue, name, volume) in [(Cue.metal, "kan", Float(0.5)), (.stomp, "monyu", 0.6)] {
+        guard let url = Bundle.main.url(forResource: name, withExtension: "mp3"),
+          let clip = try? AVAudioPlayer(contentsOf: url)
+        else { continue }
+        clip.volume = volume
+        clip.prepareToPlay()
+        self.clips[Self.key(0, cue.rawValue)] = clip
+      }
     }
   }
 
   func rush() { play(2, 0, cue: .charge) }
   func munyu() { play(2, 3, cue: .squish) }
+  func stomp() { play(2, 3, cue: .stomp) }
   func crack() { play(0, 2, cue: .shell) }
   func clang() { play(1, 2, cue: .metal) }
 

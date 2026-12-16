@@ -1772,7 +1772,7 @@ extension IslandView {
       hop()
     case .squeeze:
       hop()
-      fx.munyu()
+      fx.stomp()
       actor?.node.runAction(
         .sequence([
           .wait(duration: 0.25),
@@ -1900,7 +1900,7 @@ extension IslandView {
       if enemy.king {
         if enemy.defeated { finish(.victory) } else { say("王冠にひびが入った！ あと\(enemy.health)回") }
       }
-      if metal { fx.clang() } else { fx.munyu() }
+      if metal { fx.clang() } else { fx.stomp() }
       return true
     }
     guard grace <= 0, distance < enemy.reach - 0.045, y < enemy.top - 0.075 else { return false }

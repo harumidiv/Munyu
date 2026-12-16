@@ -7,6 +7,7 @@
 //
 
 import XCTest
+import AVFoundation
 import simd
 @testable import Munyu
 
@@ -471,5 +472,26 @@ final class JumpGuideTests: XCTestCase {
     XCTAssertLessThan(simd_distance(position, .init(landing.point.x, landing.point.z)), 0.4)
     view.touchesEnded([stick], with: nil)
     view.removeFromSuperview()
+  }
+}
+
+final class FeedbackTests: XCTestCase {
+  func testStompsPlayTheRecordings() {
+    let feedback = Feedback()
+    func playing() -> String? {
+      RunLoop.main.run(until: Date() + 0.15)
+      let audio = Mirror(reflecting: feedback).children.first { $0.label == "audio" }?.value
+      guard let clip = audio as? AVAudioPlayer, clip.isPlaying else { return nil }
+      return clip.url?.lastPathComponent
+    }
+    // The first sound waits for all the others to be prepared.
+    RunLoop.main.run(until: Date() + 1.5)
+    feedback.clang()
+    XCTAssertEqual(playing(), "kan.mp3")
+    feedback.stomp()
+    XCTAssertEqual(playing(), "monyu.mp3")
+    feedback.quiet = true
+    feedback.clang()
+    XCTAssertNil(playing())
   }
 }
