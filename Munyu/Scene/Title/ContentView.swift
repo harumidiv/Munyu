@@ -154,7 +154,7 @@ private struct StairView: UIViewRepresentable {
 final class Feedback: @unchecked Sendable {
   /// Set and read on the main thread.
   var quiet = false {
-    didSet { if quiet && !oldValue { queue.async { self.silence() } } }
+    didSet { if quiet && !oldValue { queue.async { self.silence(); self.hush() } } }
   }
   private let queue = DispatchQueue(label: "munyu.feedback", qos: .userInitiated)
   private var engine: CHHapticEngine?
@@ -162,6 +162,8 @@ final class Feedback: @unchecked Sendable {
   private var audio: AVAudioPlayer?
   private var stepAudio: AVAudioPlayer?
   private var clips = [Int: AVAudioPlayer]()
+  /// Speech is not cut short by the other sounds.
+  private var speech: AVAudioPlayer?
 
   /// Sounds that stand apart from the three materials, by their waveform.
   private enum Cue: Int, CaseIterable { case shell = 4, metal, charge, footstep, squish }
@@ -274,7 +276,22 @@ final class Feedback: @unchecked Sendable {
     return data
   }
 
-  func stop() { queue.async { self.halt() } }
+  func stop() { queue.async { self.halt(); self.hush() } }
+
+  func speak(_ line: Babble, after delay: Double) {
+    let audible = !quiet
+    let due = CACurrentMediaTime() + delay
+    queue.async {
+      self.hush()
+      guard audible, let clip = try? AVAudioPlayer(data: line.wave()) else { return }
+      self.speech = clip
+      clip.prepareToPlay()
+      // Shaping the voice takes a moment, which must not put it behind the caption.
+      clip.play(atTime: clip.deviceCurrentTime + max(0, due - CACurrentMediaTime()))
+    }
+  }
+
+  func endSpeech() { queue.async { self.hush() } }
 
   func play(_ m: Int, _ phase: Int) { play(m, phase, cue: nil) }
 
@@ -288,6 +305,11 @@ final class Feedback: @unchecked Sendable {
   private func silence() {
     audio?.stop()
     stepAudio?.stop()
+  }
+
+  private func hush() {
+    speech?.stop()
+    speech = nil
   }
 
   private func halt() {

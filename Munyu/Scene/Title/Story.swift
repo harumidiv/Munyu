@@ -176,6 +176,13 @@ final class StoryPanel: UIView {
   private let card = UIView(), name = UILabel(), words = UILabel(), mark = UILabel()
   private let leave = UIButton(type: .system)
   private let bars = [UIView(), UIView()]
+  private var line = Babble("", by: .none)
+  private var text = ""
+  private var shown = 0
+  private var began = 0.0
+  /// The card slides in before anyone speaks.
+  static let pause = 0.3
+  var finished: Bool { shown >= text.count }
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -226,8 +233,12 @@ final class StoryPanel: UIView {
     return true
   }
 
-  func show(_ beat: Beat) {
-    words.text = beat.text
+  /// Returns the line to be spoken, or nil when VoiceOver reads the caption.
+  func show(_ beat: Beat) -> Babble? {
+    text = beat.text
+    line = Babble(text, by: beat.speaker)
+    began = CACurrentMediaTime()
+    write(UIAccessibility.isVoiceOverRunning ? text.count : 0)
     name.text = beat.speaker.rawValue
     name.isHidden = beat.speaker == .none
     name.backgroundColor = tint(beat.speaker == .king ? 0x604484 : 0xee5f86)
@@ -246,6 +257,30 @@ final class StoryPanel: UIView {
     ) { self.mark.transform = CGAffineTransform(translationX: 0, y: 4) }
     setNeedsLayout()
     UIAccessibility.post(notification: .screenChanged, argument: card)
+    return finished ? nil : line
+  }
+
+  /// Writes the caption in step with the voice, by the clock rather than by
+  /// frames, as a slow frame does not slow the sound.
+  func follow() {
+    guard !finished else { return }
+    let time = CACurrentMediaTime() - began - Self.pause
+    let count = line.spoken(at: time)
+    if count > shown { write(count) }
+  }
+
+  func finish() { write(text.count) }
+
+  private func write(_ count: Int) {
+    shown = count
+    mark.isHidden = !finished
+    // Letters still to come take up their place, so the lines never shift.
+    let caption = NSMutableAttributedString(string: text)
+    let rest = String(text.dropFirst(count)).utf16.count
+    caption.addAttribute(
+      .foregroundColor, value: UIColor.clear,
+      range: NSRange(location: caption.length - rest, length: rest))
+    words.attributedText = caption
   }
 
   override func layoutSubviews() {

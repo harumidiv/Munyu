@@ -42,6 +42,8 @@
 		AE70E2220000000000000004 /* Miniature.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE70E1110000000000000004 /* Miniature.swift */; };
 		AE70E2220000000000000007 /* ModelLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE70E1110000000000000007 /* ModelLibrary.swift */; };
 		AE70E2220000000000000005 /* SweetFoe.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE70E1110000000000000005 /* SweetFoe.swift */; };
+		AE70E222000000000000000B /* JumpGuide.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE70E111000000000000000B /* JumpGuide.swift */; };
+		AE70E222000000000000000A /* Babble.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE70E111000000000000000A /* Babble.swift */; };
 		AE70E2220000000000000009 /* Story.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE70E1110000000000000009 /* Story.swift */; };
 		AE70E2220000000000000006 /* Stage.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE70E1110000000000000006 /* Stage.swift */; };
 /* End PBXBuildFile section */
@@ -105,6 +107,8 @@
 		AE70E1110000000000000004 /* Miniature.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Miniature.swift; sourceTree = "<group>"; };
 		AE70E1110000000000000007 /* ModelLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelLibrary.swift; sourceTree = "<group>"; };
 		AE70E1110000000000000005 /* SweetFoe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SweetFoe.swift; sourceTree = "<group>"; };
+		AE70E111000000000000000B /* JumpGuide.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JumpGuide.swift; sourceTree = "<group>"; };
+		AE70E111000000000000000A /* Babble.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Babble.swift; sourceTree = "<group>"; };
 		AE70E1110000000000000009 /* Story.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Story.swift; sourceTree = "<group>"; };
 		AE70E1110000000000000006 /* Stage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Stage.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -233,6 +237,8 @@
 				AE70E1110000000000000005 /* SweetFoe.swift */,
 				AE70E1110000000000000006 /* Stage.swift */,
 				AE70E1110000000000000009 /* Story.swift */,
+				AE70E111000000000000000A /* Babble.swift */,
+				AE70E111000000000000000B /* JumpGuide.swift */,
 				AE70E1110000000000000004 /* Miniature.swift */,
 				AE70E1110000000000000007 /* ModelLibrary.swift */,
 				AE70E1110000000000000001 /* Adventure.swift */,
@@ -432,6 +438,8 @@
 				AE70E2220000000000000005 /* SweetFoe.swift in Sources */,
 				AE70E2220000000000000006 /* Stage.swift in Sources */,
 				AE70E2220000000000000009 /* Story.swift in Sources */,
+				AE70E222000000000000000A /* Babble.swift in Sources */,
+				AE70E222000000000000000B /* JumpGuide.swift in Sources */,
 				AE70E2220000000000000004 /* Miniature.swift in Sources */,
 				AE70E2220000000000000007 /* ModelLibrary.swift in Sources */,
 				AE70E2220000000000000001 /* Adventure.swift in Sources */,

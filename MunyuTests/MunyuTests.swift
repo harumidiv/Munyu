@@ -376,3 +376,100 @@ final class StoryTests: XCTestCase {
     XCTAssertTrue(Story.errand(in: store).contains(Stage.ice.name))
   }
 }
+
+final class BabbleTests: XCTestCase {
+  private let line = "ふにゃふにゃなんて 大きらいだ！\nほんとう？"
+
+  func testOneSyllableForEveryLetterAndNoneForPunctuation() {
+    let babble = Babble(line, by: .munyu)
+    XCTAssertEqual(babble.letters.count, line.count)
+    for (character, letter) in zip(line, babble.letters) {
+      XCTAssertEqual(letter.vowel == nil, " ！？\n".contains(character), "\(character)")
+    }
+    XCTAssertEqual(babble.letters[0].vowel, "u")
+    XCTAssertEqual(babble.spoken(at: -1), 0)
+    XCTAssertEqual(babble.spoken(at: babble.duration), line.count)
+  }
+
+  func testVoicesAreAudibleAndNeverClip() {
+    var depth = [Beat.Speaker: Double]()
+    for speaker in [Beat.Speaker.none, .king, .munyu] {
+      let babble = Babble(line, by: speaker)
+      let sound = babble.samples()
+      let peak = sound.map(abs).max() ?? 0
+      XCTAssertGreaterThan(peak, 0.1)
+      XCTAssertLessThanOrEqual(peak, babble.voice.volume)
+      XCTAssertEqual(babble.wave().count, 44 + sound.count * 2)
+      // How much of the sound is left below 250 Hz.
+      var low = 0.0, kept = 0.0
+      for sample in sound {
+        low += (sample - low) * 0.063
+        kept += low * low
+      }
+      depth[speaker] = kept / sound.reduce(0) { $0 + $1 * $1 }
+    }
+    XCTAssertGreaterThan(depth[.king]!, 1.5 * depth[.munyu]!, "The king speaks far lower")
+  }
+
+  func testNoLineOutstaysItsWelcome() {
+    let tales =
+      [Story.opening, Story.ending, Story.homecoming]
+      + Stage.ID.allCases.compactMap(Story.arrival) + Stage.ID.allCases.compactMap(Story.duel)
+    for beat in tales.flatMap(\.beats) {
+      XCTAssertLessThan(Babble(beat.text, by: beat.speaker).duration, 4.5, beat.text)
+    }
+  }
+}
+
+/// A finger that can be put anywhere.
+private final class Finger: UITouch {
+  var point = CGPoint.zero
+  override func location(in view: UIView?) -> CGPoint { point }
+  override func previousLocation(in view: UIView?) -> CGPoint { point }
+}
+
+final class JumpGuideTests: XCTestCase {
+  private func value<T>(_ name: String, of view: IslandView) throws -> T {
+    try XCTUnwrap(Mirror(reflecting: view).children.first { $0.label == name }?.value as? T, name)
+  }
+  private func wait(_ seconds: Double) { RunLoop.main.run(until: Date() + seconds) }
+
+  func testRiderLandsWhereTheGuidePoints() throws {
+    Story.finish(Story.opening)
+    let scene = try XCTUnwrap(
+      UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let window = UIWindow(windowScene: scene)
+    window.rootViewController = UIViewController()
+    window.makeKeyAndVisible()
+    defer { window.isHidden = true }
+    let view = IslandView(stage: .hub)
+    view.frame = CGRect(x: 0, y: 0, width: 874, height: 402)
+    window.rootViewController?.view.addSubview(view)
+    view.setSound(muted: true)
+    view.setup()
+    wait(0.5)
+    XCTAssertNil(view.flight)
+    let stick = Finger(), button = Finger()
+    stick.point = (try value("stick", of: view) as UIView).center
+    button.point = (try value("jump", of: view) as UIView).center
+    view.touchesBegan([stick], with: nil)
+    stick.point.y -= 50
+    view.touchesMoved([stick], with: nil)
+    view.touchesBegan([button], with: nil)
+    wait(1)
+    let landing = try XCTUnwrap(view.flight?.landing)
+    view.touchesEnded([button], with: nil)
+    let start = Date()
+    wait(0.1)
+    XCTAssertNil(view.flight, "The guide goes away with the jump")
+    var grounded = false
+    while !grounded && Date().timeIntervalSince(start) < 4 {
+      wait(0.004)
+      grounded = Mirror(reflecting: view).children.first { $0.label == "floorID" }?.value as? Int != nil
+    }
+    let position: GroundPoint = try value("position", of: view)
+    XCTAssertLessThan(simd_distance(position, .init(landing.point.x, landing.point.z)), 0.4)
+    view.touchesEnded([stick], with: nil)
+    view.removeFromSuperview()
+  }
+}

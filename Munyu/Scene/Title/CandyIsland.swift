@@ -404,6 +404,17 @@ final class CandyIsland {
     for object in soft.values { object.opacity = 1 }
   }
 
+  /// The ground as it will be at another moment, with the platforms moved on.
+  func surfaces(at time: Float) -> [IslandSurface] {
+    var later = surfaces
+    for (key, mover) in stage.movers {
+      let p = stage.surfaces[key].center.at(stage.surfaces[key].height) + mover.offset(time)
+      later[key].center = .init(p.x, p.z)
+      later[key].height = p.y
+    }
+    return later
+  }
+
   /// Slides the moving platforms. Returns how far the given surface travelled.
   func advance(_ time: Float, carrying rider: Int?) -> SIMD3<Float> {
     var carried = SIMD3<Float>.zero

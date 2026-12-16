@@ -9,6 +9,8 @@ struct Adventure: UIViewRepresentable {
 
   func makeUIView(context: Context) -> IslandView {
     let view = IslandView(stage: .named(stage))
+    // The story may speak as soon as the view is set up.
+    view.setSound(muted: quiet)
     view.setup()
     view.toggleSound = { quiet.toggle() }
     view.stairs = stairs
@@ -117,6 +119,9 @@ final class IslandView: SCNView {
   private var pageTime: Float = 0, storyClock: Float = 0
   private var afterTale: (() -> Void)?
   private let storyPanel = StoryPanel()
+  private let guide = JumpGuide()
+  /// What the guide shows while the button is held.
+  private(set) var flight: Flight?
   /// Actors that only appear in the story.
   private let cast = SCNNode()
   private var actor: IronGuard?
@@ -214,6 +219,7 @@ final class IslandView: SCNView {
     buildControls()
     restoreRun()
     root.addChildNode(cast)
+    root.addChildNode(guide.node)
     colour = stage.id == .hub ? Story.colour() : 1
     storyPanel.isHidden = true
     storyPanel.advance = { [weak self] in self?.turnPage() }
@@ -1020,14 +1026,18 @@ final class IslandView: SCNView {
     return true
   }
 
+  private func takeoff(charge: Float, boost: Float) -> Float {
+    let pad = world.surfaces[lastSurface].candy
+    var speed = 7.1 + charge * 3.5 + (pad == nil ? 0 : 2.45) + boost
+    if pad == .foam { speed += 0.6 }
+    if stage.id == .jelly, case .jelly = pad { speed += 2.7 * charge * charge }
+    return speed
+  }
+
   private func launch(charge: Float, at now: Double, boost: Float = 0) {
     let pad = world.surfaces[lastSurface].candy
-    velocityY = 7.1 + charge * 3.5 + (pad == nil ? 0 : 2.45) + boost
-    if pad == .foam { velocityY += 0.6 }
-    if stage.id == .jelly, case .jelly = pad {
-      velocityY += 2.7 * charge * charge
-      if charge > 0.72 { ripple(at: position.at(y + 0.06)) }
-    }
+    velocityY = takeoff(charge: charge, boost: boost)
+    if stage.id == .jelly, case .jelly = pad, charge > 0.72 { ripple(at: position.at(y + 0.06)) }
     launched = now
     launchDepth = charge
     if case .slime = pad { stickyStart = position }
@@ -1236,36 +1246,12 @@ final class IslandView: SCNView {
     if held != nil, let key = floorID, world.surfaces[key].candy != nil {
       next += (world.surfaces[key].center - next) * min(1, dt * 5)
     }
-    for (id, solid) in world.solids.enumerated() where y < solid.top {
-      let delta = next - solid.center
-      let distance = simd_length(delta)
-      if distance < solid.radius + 0.21 {
-        let normal = delta / max(distance, 0.001)
-        next = solid.center + normal * (solid.radius + 0.21)
-        // Tree trunks are too thin to push off from.
-        if solid.radius > 0.5 { touchWall(-1 - id, normal, now) }
-      }
-    }
-    // Sweep down through the highest floor underfoot. Raised tiers also act
-    // as walls until the jump clears their lip.
-    var support: Int?
-    let stepUp: Float = floorID != nil ? 0.65 : velocityY < 0 ? 0.25 : 0.04
-    for (id, s) in world.surfaces.enumerated() where s.height > y + stepUp {
-      // Keep the rider's belly out of the cake while airborne.
-      let belly: Float = floorID == nil && s.candy == nil && s.height > y + 0.65 ? 0.26 : 0
-      guard !s.bridge && s.contains(next, margin: belly) else { continue }
-      let delta = next - s.center
-      let distance = simd_length(delta)
-      let normal = delta / max(0.001, distance)
-      next = s.center + normal * max(s.radius + 0.001, min(s.radius + belly, distance + 4 * dt))
-      if s.candy == nil && y > s.height - world.depth(s) - 0.3 { touchWall(id, normal, now) }
+    let stepUp = Self.stepUp(grounded: floorID != nil, velocityY)
+    next = collide(next, y, in: world.surfaces, grounded: floorID != nil, stepUp, dt) {
+      touchWall($0, $1, now)
     }
     position = next
-    for (id, s) in world.surfaces.enumerated()
-    where s.contains(position, margin: 0.08) && s.height <= y + stepUp {
-      if let prev = support, world.surfaces[prev].height >= s.height { continue }
-      support = id
-    }
+    let support = ground(at: position, y + stepUp, in: world.surfaces)
     let previousY = y
     // Walk down a step as smoothly as up.
     if let here = floorID, let key = support, key != here, world.surfaces[key].candy == nil {
@@ -1335,6 +1321,105 @@ final class IslandView: SCNView {
     }
   }
 
+  private static func stepUp(grounded: Bool, _ velocityY: Float) -> Float {
+    grounded ? 0.65 : velocityY < 0 ? 0.25 : 0.04
+  }
+
+  /// Keeps a step of the way out of trunks and cake walls. The guide foresees
+  /// jumps with the same rules.
+  private func collide(
+    _ step: GroundPoint, _ y: Float, in surfaces: [IslandSurface], grounded: Bool, _ stepUp: Float,
+    _ dt: Float, touch: (Int, GroundPoint) -> Void
+  ) -> GroundPoint {
+    var next = step
+    for (id, solid) in world.solids.enumerated() where y < solid.top {
+      let delta = next - solid.center
+      let distance = simd_length(delta)
+      if distance < solid.radius + 0.21 {
+        let normal = delta / max(distance, 0.001)
+        next = solid.center + normal * (solid.radius + 0.21)
+        // Tree trunks are too thin to push off from.
+        if solid.radius > 0.5 { touch(-1 - id, normal) }
+      }
+    }
+    // Raised tiers act as walls until the jump clears their lip.
+    for (id, s) in surfaces.enumerated() where s.height > y + stepUp {
+      // Keep the rider's belly out of the cake while airborne.
+      let belly: Float = !grounded && s.candy == nil && s.height > y + 0.65 ? 0.26 : 0
+      guard !s.bridge && s.contains(next, margin: belly) else { continue }
+      let delta = next - s.center
+      let distance = simd_length(delta)
+      let normal = delta / max(0.001, distance)
+      next = s.center + normal * max(s.radius + 0.001, min(s.radius + belly, distance + 4 * dt))
+      if s.candy == nil && y > s.height - world.depth(s) - 0.3 { touch(id, normal) }
+    }
+    return next
+  }
+
+  /// The highest floor underfoot that is not above the limit.
+  private func ground(at p: GroundPoint, _ limit: Float, in surfaces: [IslandSurface]) -> Int? {
+    var support: Int?
+    for (id, s) in surfaces.enumerated() where s.height <= limit && s.contains(p, margin: 0.08) {
+      if let prev = support, surfaces[prev].height >= s.height { continue }
+      support = id
+    }
+    return support
+  }
+
+  /// Follows the jump that releasing the button now would make, with the stick
+  /// kept where it is.
+  private func forecast(pressed: Double, at now: Double) -> Flight {
+    var chain = chain, wall = wall
+    let count = chain.jump(pressed: pressed, released: now, landed: landed, running: orbit.speed > 0.4)
+    let charge = min(1, Float(now - pressed) / 0.82)
+    var rise = takeoff(
+      charge: max(charge, JumpChain.charge[count - 1]), boost: JumpChain.boost[count - 1])
+    var p = position, height = y, speed = velocity, pace = stride
+    let direction = orbit.direction
+    var flight = Flight(points: [p.at(height)])
+    let dt: Float = 1 / 90
+    var time: Float = 0
+    while time < 5 {
+      time += dt
+      let surfaces = world.surfaces(at: playTime + time)
+      if orbit.speed <= 0.85 { pace = max(Self.pace, pace - dt * 9) }
+      speed += (direction * pace - speed) * min(1, dt * 10)
+      let stepUp = Self.stepUp(grounded: false, rise)
+      let clock = now + Double(time)
+      p = collide(p + speed * dt, height, in: surfaces, grounded: false, stepUp, dt) { id, normal in
+        if clings(to: id, normal, moving: speed, from: p, height, in: surfaces) {
+          wall.touch(id, normal: normal, at: clock)
+        }
+      }
+      let support = ground(at: p, height + stepUp, in: surfaces)
+      rise -= stage.gravity * dt
+      if wall.slides(at: clock) { rise = max(rise, -WallHold.slide) }
+      height += rise * dt
+      if let support, rise <= 0, height <= surfaces[support].height {
+        flight.landing = (support, p.at(surfaces[support].height))
+        flight.points.append(p.at(surfaces[support].height))
+        break
+      }
+      if height < -1.43 { break }
+      if time >= Float(flight.points.count) * Flight.interval { flight.points.append(p.at(height)) }
+    }
+    return flight
+  }
+
+  private func updateGuide(_ now: Double) {
+    // A quick tap does not need a guide.
+    guard let began = held, now - began > 0.1, floorID != nil || now - lastSafeTime < 0.12,
+      tale == nil, !complete, !overview, !leaving
+    else {
+      flight = nil
+      guide.hide()
+      return
+    }
+    let next = forecast(pressed: began, at: now)
+    flight = next
+    guide.show(next, time: playTime)
+  }
+
   /// Whether cake continues on every side, across the seams between meadows.
   private func firmGround(around p: GroundPoint, at height: Float) -> Bool {
     [GroundPoint(1, 0), .init(-1, 0), .init(0, 1), .init(0, -1)].allSatisfy { side in
@@ -1344,15 +1429,22 @@ final class IslandView: SCNView {
     }
   }
 
-  private func touchWall(_ id: Int, _ normal: GroundPoint, _ now: Double) {
+  private func clings(
+    to id: Int, _ normal: GroundPoint, moving velocity: GroundPoint, from p: GroundPoint, _ y: Float,
+    in surfaces: [IslandSurface]
+  ) -> Bool {
     // Only a rider heading into the wall holds on to it.
-    guard floorID == nil, slam == nil, simd_dot(velocity, normal) < -1.2 else { return }
+    guard simd_dot(velocity, normal) < -1.2 else { return false }
+    guard id >= 0 else { return true }
     // The low steps of a hill are not walls.
-    if id >= 0 {
-      let floor = world.surfaces.filter { $0.contains(position) && $0.height <= y + 0.04 }
-        .map(\.height).max() ?? -1.28
-      guard world.surfaces[id].height - floor > 1.2 else { return }
-    }
+    let floor = surfaces.filter { $0.contains(p) && $0.height <= y + 0.04 }.map(\.height).max() ?? -1.28
+    return surfaces[id].height - floor > 1.2
+  }
+
+  private func touchWall(_ id: Int, _ normal: GroundPoint, _ now: Double) {
+    guard floorID == nil, slam == nil,
+      clings(to: id, normal, moving: velocity, from: position, y, in: world.surfaces)
+    else { return }
     wall.touch(id, normal: normal, at: now)
     kickDrift = 0
     if wall.slides(at: now) && velocityY < 0 {
@@ -1503,6 +1595,7 @@ final class IslandView: SCNView {
     let previousPosition = position
     if tale != nil {
       pageTime += dt
+      storyPanel.follow()
       storyClock += dt
     } else if !complete && !overview && !leaving {
       // Bound each integration step even when the frame rate drops.
@@ -1528,6 +1621,7 @@ final class IslandView: SCNView {
     tip.isHidden = now > tipUntil || tale != nil
     tintWorld(dt)
     updateRevival()
+    updateGuide(now)
     animate(now, dt, travel: simd_distance(previousPosition, position))
     camera(dt)
   }
@@ -1559,7 +1653,11 @@ extension IslandView {
     page = number
     pageTime = 0
     let beat = tale.beats[number]
-    storyPanel.show(beat)
+    if let line = storyPanel.show(beat) {
+      fx.speak(line, after: StoryPanel.pause)
+    } else {
+      fx.endSpeech()
+    }
     // Wherever the two stand, neither blocks the other's close-up.
     var throne = false, portrait = false
     if case .throne = beat.shot { throne = true }
@@ -1579,6 +1677,12 @@ extension IslandView {
   private func turnPage() {
     // A tap meant for the game must not turn the first page unread.
     guard let tale, pageTime > 0.45 else { return }
+    // The first tap during a line shows the rest of it.
+    guard storyPanel.finished else {
+      fx.endSpeech()
+      storyPanel.finish()
+      return
+    }
     if page + 1 < tale.beats.count {
       fx.play(0, 1)
       open(page + 1)
@@ -1590,6 +1694,7 @@ extension IslandView {
   private func endTale() {
     guard let told = tale else { return }
     Story.finish(told)
+    fx.endSpeech()
     tale = nil
     actor = nil
     cast.childNodes.forEach { $0.removeFromParentNode() }
