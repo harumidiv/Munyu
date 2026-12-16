@@ -16,19 +16,17 @@
                         <rect key="frame" x="0.0" y="0.0" width="896" height="414"/>
                         <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                         <subviews>
-                            <imageView clipsSubviews="YES" userInteractionEnabled="NO" contentMode="scaleAspectFit" horizontalHuggingPriority="251" verticalHuggingPriority="251" image="LaunchLogo" translatesAutoresizingMaskIntoConstraints="NO" id="WgL-3S-Lfg">
-                                <rect key="frame" x="288" y="41.5" width="320" height="331"/>
-                                <constraints>
-                                    <constraint firstAttribute="width" constant="320" id="2dh-Gu-y8U"/>
-                                </constraints>
+                            <imageView clipsSubviews="YES" userInteractionEnabled="NO" contentMode="scaleAspectFill" horizontalHuggingPriority="251" verticalHuggingPriority="251" image="LaunchLogo" translatesAutoresizingMaskIntoConstraints="NO" id="WgL-3S-Lfg">
+                                <rect key="frame" x="0.0" y="0.0" width="896" height="414"/>
                             </imageView>
                         </subviews>
                         <viewLayoutGuide key="safeArea" id="6Tk-OE-BBY"/>
-                        <color key="backgroundColor" red="0.49803921568627452" green="0.81176470588235294" blue="0.41568627450980394" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+                        <color key="backgroundColor" red="0.6039" green="0.8745" blue="1" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
                         <constraints>
-                            <constraint firstItem="WgL-3S-Lfg" firstAttribute="height" secondItem="Ze5-6b-2t3" secondAttribute="height" multiplier="0.8" id="hME-Zq-yJp"/>
-                            <constraint firstItem="WgL-3S-Lfg" firstAttribute="centerX" secondItem="Ze5-6b-2t3" secondAttribute="centerX" id="M7N-VU-tbF"/>
-                            <constraint firstItem="WgL-3S-Lfg" firstAttribute="centerY" secondItem="Ze5-6b-2t3" secondAttribute="centerY" id="Ysf-GY-Hrk"/>
+                            <constraint firstItem="WgL-3S-Lfg" firstAttribute="top" secondItem="Ze5-6b-2t3" secondAttribute="top" id="hME-Zq-yJp"/>
+                            <constraint firstItem="WgL-3S-Lfg" firstAttribute="leading" secondItem="Ze5-6b-2t3" secondAttribute="leading" id="M7N-VU-tbF"/>
+                            <constraint firstItem="WgL-3S-Lfg" firstAttribute="trailing" secondItem="Ze5-6b-2t3" secondAttribute="trailing" id="Ysf-GY-Hrk"/>
+                            <constraint firstItem="WgL-3S-Lfg" firstAttribute="bottom" secondItem="Ze5-6b-2t3" secondAttribute="bottom" id="esG-eW-7go"/>
                         </constraints>
                     </view>
                 </viewController>
@@ -38,6 +36,6 @@
         </scene>
     </scenes>
     <resources>
-        <image name="LaunchLogo" width="320" height="466.66665649414062"/>
+        <image name="LaunchLogo" width="1774" height="887"/>
     </resources>
 </document>
