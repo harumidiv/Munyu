@@ -1,34 +1,30 @@
-//
-//  MunyuUITests.swift
-//  MunyuUITests
-//
-//  Created by 佐川晴海 on 2019/04/27.
-//  Copyright © 2019 佐川晴海. All rights reserved.
-//
-
 import XCTest
 
-class MunyuUITests: XCTestCase {
-
-    override func setUp() {
-        // Put setup code here. This method is called before the invocation of each test method in the class.
-
-        // In UI tests it is usually best to stop immediately when a failure occurs.
+final class MunyuUITests: XCTestCase {
+    @MainActor
+    func testClimbAndResume() {
         continueAfterFailure = false
-
-        // UI tests must launch the application that they test. Doing this in setup will make sure it happens for each test method.
-        XCUIApplication().launch()
-
-        // In UI tests it’s important to set the initial state - such as interface orientation - required for your tests before they run. The setUp method is a good place to do this.
+        let app = XCUIApplication()
+        app.launch()
+        let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))
+        XCTAssertTrue(app.buttons["おまかせ"].waitForExistence(timeout: 10))
+        app.buttons["おまかせ"].tap()
+        if !app.staticTexts["0 段"].exists {
+            center.tap()
+            XCTAssertTrue(app.staticTexts["0 段"].waitForExistence(timeout: 6))
+        }
+        for (offset, seconds) in [0.8, 0.38, 0.70].enumerated() {
+            center.press(forDuration: seconds)
+            XCTAssertTrue(app.staticTexts["\(offset + 1) 段"].waitForExistence(timeout: 6))
+        }
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.staticTexts["3 段"].waitForExistence(timeout: 10))
+        center.tap()
+        XCTAssertTrue(app.staticTexts["0 段"].waitForExistence(timeout: 6))
+        center.press(forDuration: 0.8)
+        XCTAssertTrue(app.staticTexts["1 段"].waitForExistence(timeout: 6))
+        center.press(forDuration: 1.1)
+        XCTAssertTrue(app.staticTexts["0 段"].waitForExistence(timeout: 6))
     }
-
-    override func tearDown() {
-        // Put teardown code here. This method is called after the invocation of each test method in the class.
-    }
-
-    func testExample() {
-        // Use recording to get started writing UI tests.
-        // Use XCTAssert and related functions to verify your tests produce the correct results.
-    }
-
 }

@@ -1,0 +1,1144 @@
+import SceneKit
+import SwiftUI
+
+struct Adventure: UIViewRepresentable {
+  @Binding var quiet: Bool
+  let stairs: () -> Void
+
+  func makeUIView(context: Context) -> IslandView {
+    let view = IslandView(frame: .zero, options: nil)
+    view.setup()
+    view.toggleSound = { quiet.toggle() }
+    view.stairs = stairs
+    return view
+  }
+  func updateUIView(_ view: IslandView, context: Context) {
+    view.setSound(muted: quiet)
+  }
+}
+
+extension Footing {
+  fileprivate var sound: Int {
+    switch self {
+    case .slime: return 2
+    case .jelly, .pudding, .foam: return 1
+    default: return 0
+    }
+  }
+}
+
+final class IslandView: SCNView {
+  private let world = CandyIsland()
+  private let hero = SCNNode(), cameraNode = SCNNode(), shadow = SCNNode()
+  private let fx = Feedback()
+  private let rider = PogoRider()
+  private var enemies = [IronGuard]()
+  private lazy var boss = IronGuard(
+    center: world.kingStart, path: .zero,
+    height: world.arena.height, phase: 0, king: true)
+  private var fighting = false
+  private var lives = 3
+  private let hearts = UILabel()
+  private let bossLabel = UILabel()
+  private let result = UIView()
+  private let resultTitle = UILabel(), resultMessage = UILabel()
+  private var playTime: Float = 0
+  private var grace: Float = 0
+  private var knockback = GroundPoint.zero
+  private var orbit = IslandCamera()
+  private var dragStart = CGPoint.zero
+  private var dragAxis: Axis?
+  private var autoTurn = UserDefaults.standard.bool(forKey: "islandAutoTurn")
+  private let recenter = UIButton(type: .system)
+  private let enemyLabel = UILabel()
+  private var link: CADisplayLink?
+  private var previousTime: Double = 0
+  private var position = GroundPoint.zero, velocity = GroundPoint.zero
+  private var floorID: Int? = 0
+  private var y: Float = 0, velocityY: Float = 0, heading: Float = .pi
+  private var cameraHeight: Float = 0
+  private var arenaWeight: Float = 0
+  private var checkpoint = 0
+  private var held: Double?, landed = -10.0
+  private var launched = -10.0
+  private var launchDepth: Float = 0
+  private var stickyStart: GroundPoint?
+  private let strand = SCNNode(geometry: SCNSphere(radius: 1))
+  private var phase = 0
+  private var walk: Float = 0
+  private var lastFootstep = -10.0
+  private var broken = Set<Int>()
+  private var score = UserDefaults.standard.integer(forKey: "islandDew") & 31
+  private enum Outcome { case victory, gameOver }
+  private var outcome: Outcome?
+  private var complete: Bool { outcome != nil }
+  private var hud: [UIView] {
+    [stick, jump, scoreLabel, enemyLabel, hearts, tip, radar, sound, menu, recenter]
+  }
+  private var overview = false
+  private var tipUntil: Double = 0
+  private var lastSafeTime: Double = 0
+  private var lastSurface = 0
+  private var pressure = [Int: Float]()
+  private var movementTouch: UITouch?, jumpTouch: UITouch?, lookTouch: UITouch?
+  private var move = GroundPoint.zero
+  private let stick = UIView(), thumb = UIView(), jump = UIView()
+  private let charge = CAShapeLayer()
+  private let scoreLabel = UILabel(), tip = UILabel()
+  private let sound = UIButton(type: .system), menu = UIButton(type: .system)
+  private let replay = UIButton(type: .system)
+  private let radar = UIView(),
+    pointer = UIImageView(image: UIImage(systemName: "location.north.fill"))
+  private var markers = [UIView]()
+  private let ink = tint(0x413551)
+  var toggleSound: (() -> Void)?
+  var stairs: (() -> Void)?
+
+  func setup() {
+    isMultipleTouchEnabled = true
+    antialiasingMode = .multisampling2X
+    backgroundColor = tint(0x9adfff)
+    let stage = SCNScene()
+    scene = stage
+    Bakery.light(stage)
+    stage.background.contents = tint(0x9adfff)
+    stage.fogColor = tint(0xc4efff)
+    stage.fogStartDistance = 23
+    stage.fogEndDistance = 59
+    let root = stage.rootNode
+    root.addChildNode(world.root)
+    strand.isHidden = true
+    strand.geometry?.firstMaterial?.diffuse.contents = tint(0x5fdf9a)
+    strand.geometry?.firstMaterial?.specular.contents = UIColor.white
+    root.addChildNode(strand)
+    root.addChildNode(hero)
+    hero.addChildNode(rider.node)
+    rider.node.simdScale = .init(repeating: 0.89)
+    // Stay clear of the starting point, checkpoints and the spring pads.
+    let routes: [(Int, GroundPoint, GroundPoint)] = [
+      (0, .init(0, 8.01), .init(1.54, 0)),
+      (1, .init(-9.78, 4.06), .init(0.85, -0.26)),
+      (2, .init(9.53, 6.65), .init(1.4, 0.12)),
+      (4, .init(-7.56, -3.35), .init(0.3, 1.28)),
+      (5, .init(8.38, -2.56), .init(1.05, 0.45)),
+      (3, .init(0, 1.29), .init(1.56, 0)),
+      (16, .init(-19.68, 6.26), .init(0.27, 1.92)),
+      (17, .init(20.14, 6.24), .init(-0.28, 1.87)),
+      (18, .init(-19.41, -6.48), .init(1.91, 0.15)),
+      (19, .init(19.44, -6.42), .init(1.96, -0.13)),
+      (20, .init(0, -10.77), .init(1.96, 0)),
+    ]
+    for (i, route) in routes.enumerated() {
+      let enemy = IronGuard(
+        center: route.1, path: route.2, height: world.surfaces[route.0].height,
+        phase: i == 0 ? -1.2 : Float(i) * 1.8)
+      enemies.append(enemy)
+      root.addChildNode(enemy.node)
+    }
+    root.addChildNode(boss.node)
+    let disc = SCNCylinder(radius: 0.56, height: 0.012)
+    disc.firstMaterial?.lightingModel = .constant
+    disc.firstMaterial?.diffuse.contents = tint(0x543554)
+    shadow.castsShadow = false
+    shadow.geometry = disc
+    root.addChildNode(shadow)
+    for ambient in [true, false] {
+      let sun = SCNNode()
+      let light = SCNLight()
+      light.type = ambient ? .ambient : .directional
+      light.intensity = ambient ? 407 : 846
+      light.color = ambient ? tint(0xe5e2ff) : tint(0xfff5e1)
+      if !ambient {
+        light.castsShadow = true
+        light.shadowColor = tint(0x392354).withAlphaComponent(0.37)
+        light.shadowMapSize = CGSize(width: 1536, height: 1536)
+        light.shadowRadius = 3
+        light.shadowSampleCount = 6
+        light.shadowBias = 0.035
+        light.automaticallyAdjustsShadowProjection = true
+        light.maximumShadowDistance = 23
+      }
+      sun.light = light
+      sun.position = SCNVector3(-4, 8, 5)
+      sun.look(at: SCNVector3Zero)
+      root.addChildNode(sun)
+    }
+    let rim = SCNNode()
+    rim.light = SCNLight()
+    rim.light?.type = .directional
+    rim.light?.color = tint(0xffdef0)
+    rim.light?.intensity = 310
+    rim.simdPosition = .init(3, 4, -7)
+    rim.look(at: SCNVector3Zero)
+    root.addChildNode(rim)
+    cameraNode.camera = SCNCamera()
+    cameraNode.camera?.zNear = 0.08
+    cameraNode.camera?.zFar = 90
+    root.addChildNode(cameraNode)
+    pointOfView = cameraNode
+    position = world.spawn
+    buildControls()
+    restoreRun()
+    if !complete {
+      say(score == 31 ? "山頂でカチコチ王を倒して、風車を取り戻そう！" : "カチコチ王が風車を止めた！ 金のしずくを5つ集めよう", seconds: 4)
+      DispatchQueue.main.asyncAfter(deadline: .now() + 4.1) { [weak self] in
+        guard let self, !self.complete, !self.overview, self.tipUntil < CACurrentMediaTime(),
+          self.window != nil
+        else { return }
+        self.say("金の天板を踏もう！ 横から当たるとハートが減るよ", seconds: 4)
+      }
+    }
+    tick()
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(pauseInput), name: UIApplication.willResignActiveNotification,
+      object: nil)
+  }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    link?.invalidate()
+    if window != nil {
+      previousTime = 0
+      let timer = CADisplayLink(target: self, selector: #selector(tick))
+      timer.preferredFramesPerSecond = 60
+      timer.add(to: .main, forMode: .common)
+      link = timer
+    } else {
+      pauseInput()
+    }
+  }
+
+  private func buildControls() {
+    for v in hud + [bossLabel, replay] {
+      addSubview(v)
+      v.isUserInteractionEnabled = v is UIButton
+      v.backgroundColor = .white.withAlphaComponent(0.88)
+      v.layer.cornerRadius = 21
+      v.layer.shadowColor = ink.cgColor
+      v.layer.shadowOffset = CGSize(width: 0, height: 3)
+      v.layer.shadowOpacity = 0.13
+      v.layer.shadowRadius = 4
+    }
+    stick.backgroundColor = ink.withAlphaComponent(0.24)
+    stick.layer.borderColor = UIColor.white.withAlphaComponent(0.88).cgColor
+    stick.layer.borderWidth = 2
+    thumb.backgroundColor = .white.withAlphaComponent(0.92)
+    thumb.layer.cornerRadius = 23
+    stick.addSubview(thumb)
+    jump.backgroundColor = tint(0xf56d95)
+    jump.layer.borderWidth = 3
+    jump.layer.borderColor = UIColor.white.cgColor
+    charge.fillColor = UIColor.clear.cgColor
+    charge.strokeColor = tint(0xffe567).cgColor
+    charge.lineWidth = 6
+    charge.strokeEnd = 0
+    charge.lineCap = .round
+    jump.layer.addSublayer(charge)
+    let title = UILabel()
+    title.text = "↑\nジャンプ"
+    title.numberOfLines = 2
+    title.textAlignment = .center
+    title.textColor = .white
+    title.font = .boldSystemFont(ofSize: 16)
+    jump.addSubview(title)
+    scoreLabel.font = .systemFont(ofSize: 16, weight: .heavy)
+    scoreLabel.textAlignment = .center
+    scoreLabel.textColor = ink
+    tip.textAlignment = .center
+    tip.font = .boldSystemFont(ofSize: 14)
+    tip.textColor = ink
+    tip.adjustsFontSizeToFitWidth = true
+    tip.minimumScaleFactor = 0.68
+    enemyLabel.font = .systemFont(ofSize: 13, weight: .bold)
+    enemyLabel.textColor = ink
+    hearts.font = .systemFont(ofSize: 22, weight: .bold)
+    hearts.textAlignment = .center
+    hearts.textColor = tint(0xe32f56)
+    bossLabel.backgroundColor = tint(0x35223e).withAlphaComponent(0.96)
+    bossLabel.textColor = tint(0xffdb75)
+    bossLabel.textAlignment = .center
+    bossLabel.font = .boldSystemFont(ofSize: 15)
+    bossLabel.layer.cornerRadius = 15
+    bossLabel.isHidden = true
+    enemyLabel.textAlignment = .center
+    enemyLabel.layer.cornerRadius = 15
+    recenter.setImage(UIImage(systemName: "camera.rotate.fill"), for: .normal)
+    recenter.accessibilityLabel = "進行方向にカメラを戻す"
+    recenter.addAction(UIAction { [weak self] _ in self?.orbit.recenter() }, for: .touchUpInside)
+    for button in [sound, menu, recenter, replay] { button.tintColor = ink }
+    sound.addAction(UIAction { [weak self] _ in self?.toggleSound?() }, for: .touchUpInside)
+    menu.setImage(UIImage(systemName: "ellipsis"), for: .normal)
+    menu.accessibilityLabel = "メニュー"
+    menu.showsMenuAsPrimaryAction = true
+    configureMenu()
+    replay.setTitle("もう一度 冒険する", for: .normal)
+    replay.titleLabel?.font = .boldSystemFont(ofSize: 17)
+    replay.isHidden = true
+    replay.addAction(UIAction { [weak self] _ in self?.restart() }, for: .touchUpInside)
+    configureRadar()
+    result.backgroundColor = tint(0x221c38).withAlphaComponent(0.66)
+    result.isHidden = true
+    addSubview(result)
+    result.addSubview(resultTitle)
+    result.addSubview(resultMessage)
+    result.addSubview(replay)
+    for label in [resultTitle, resultMessage] {
+      label.textColor = .white
+      label.textAlignment = .center
+      label.adjustsFontSizeToFitWidth = true
+    }
+    resultTitle.font = .systemFont(ofSize: 34, weight: .heavy)
+    resultMessage.font = .boldSystemFont(ofSize: 16)
+    replay.backgroundColor = tint(0xffdb75)
+  }
+
+  private func configureMenu() {
+    menu.menu = UIMenu(children: [
+      UIAction(title: "島全体の表示切り替え", image: UIImage(systemName: "map")) { [weak self] _ in
+        self?.toggleMap()
+      },
+      UIAction(title: "操作方法", image: UIImage(systemName: "hand.draw")) { [weak self] _ in
+        self?.say("左で移動・右長押しで大ジャンプ・カメラで背後へ", seconds: 7)
+      },
+      UIAction(title: "鉄の敵の倒し方", image: UIImage(systemName: "crown")) { [weak self] _ in
+        self?.say("兵隊は金の天板を1回、カチコチ王は王冠を3回踏もう", seconds: 6)
+      },
+      UIAction(
+        title: "進行方向へ自動回転", image: UIImage(systemName: "camera"), state: autoTurn ? .on : .off
+      ) { [weak self] _ in
+        guard let self else { return }
+        autoTurn.toggle()
+        UserDefaults.standard.set(autoTurn, forKey: "islandAutoTurn")
+        if autoTurn { orbit.recenter() } else { orbit.beginDrag() }
+        configureMenu()
+      },
+      UIAction(title: "広場に戻る", image: UIImage(systemName: "house")) { [weak self] _ in
+        self?.respawn(0)
+      },
+      UIAction(title: "階段で遊ぶ", image: UIImage(systemName: "stairs")) { [weak self] _ in
+        self?.stairs?()
+      },
+    ])
+  }
+  private func configureRadar() {
+    radar.isUserInteractionEnabled = true
+    radar.isAccessibilityElement = true
+    radar.accessibilityTraits = .button
+    radar.accessibilityLabel = "島を見渡す"
+    radar.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(toggleMap)))
+    radar.backgroundColor = ink.withAlphaComponent(0.50)
+    radar.layer.cornerRadius = 46
+    for i in world.surfaces.indices {
+      let s = world.surfaces[i]
+      let patch = UIView()
+      let size = CGFloat(s.radius) * 2 * world.mapScale
+      patch.frame = CGRect(x: 0, y: 0, width: size, height: s.bridge ? 3 : size)
+      patch.layer.cornerRadius = s.bridge ? 2 : size / 2
+      patch.center = mapPoint(s.center)
+      patch.backgroundColor = UIColor.white.withAlphaComponent(s.candy != nil ? 0.7 : 0.32)
+      radar.addSubview(patch)
+    }
+    for key in world.dropSpots + [6] {
+      let marker = UIView(frame: CGRect(x: 0, y: 0, width: 8, height: 8))
+      marker.layer.cornerRadius = 4
+      marker.backgroundColor = key == 6 ? tint(0xff6b8b) : tint(0xffda24)
+      marker.layer.borderColor = UIColor.white.cgColor
+      marker.layer.borderWidth = 1
+      marker.center = mapPoint(world.surfaces[key].center)
+      markers.append(marker)
+      radar.addSubview(marker)
+    }
+    pointer.bounds = CGRect(x: 0, y: 0, width: 13, height: 13)
+    pointer.tintColor = .white
+    pointer.layer.shadowColor = UIColor.black.cgColor
+    pointer.layer.shadowOpacity = 0.6
+    pointer.layer.shadowRadius = 1
+    pointer.layer.shadowOffset = .zero
+    radar.addSubview(pointer)
+  }
+
+  func setSound(muted: Bool) {
+    fx.quiet = muted
+    sound.setImage(
+      UIImage(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill"), for: .normal)
+    sound.accessibilityLabel = muted ? "音をオン" : "音をオフ"
+  }
+
+  private func mapPoint(_ v: GroundPoint) -> CGPoint {
+    let relative = v - world.mapCenter
+    return CGPoint(
+      x: 46 + CGFloat(relative.x) * world.mapScale, y: 46 + CGFloat(relative.y) * world.mapScale)
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    let area = bounds.inset(by: safeAreaInsets)
+    let top = max(area.minY, 6) + 6
+    let compact = area.height < 354
+    let inset = min(128, max(86, area.width * 0.126))
+    let row = area.maxY - min(118, max(76, area.height * 0.227))
+    hearts.frame = CGRect(x: area.minX + 14, y: top, width: 132, height: 42)
+    scoreLabel.frame = CGRect(x: area.minX + 14, y: top + 47, width: 132, height: 32)
+    scoreLabel.layer.cornerRadius = 16
+    enemyLabel.frame = CGRect(x: area.minX + 14, y: top + 84, width: 132, height: 30)
+    bossLabel.frame = CGRect(x: area.midX - 100, y: top + 46, width: 200, height: 30)
+    // Position the camera button within the right thumb's arc, outside
+    // the padded jump hit area, regardless of which edge has the cutout.
+    recenter.frame = CGRect(x: area.maxX - inset - 115, y: row - 80, width: 46, height: 46)
+    sound.frame = CGRect(x: area.maxX - 106, y: top, width: 42, height: 42)
+    menu.frame = CGRect(x: area.maxX - 56, y: top, width: 42, height: 42)
+    radar.bounds = CGRect(x: 0, y: 0, width: 92, height: 92)
+    radar.center = CGPoint(x: area.maxX - 60, y: top + (compact ? 86 : 96))
+    radar.transform = compact ? CGAffineTransform(scaleX: 0.76, y: 0.76) : .identity
+    stick.bounds = CGRect(x: 0, y: 0, width: 120, height: 120)
+    stick.center = CGPoint(x: area.minX + inset, y: row)
+    stick.layer.cornerRadius = 60
+    thumb.bounds = CGRect(x: 0, y: 0, width: 46, height: 46)
+    thumb.center = CGPoint(x: 60 + CGFloat(move.x) * 38, y: 60 + CGFloat(move.y) * 38)
+    jump.bounds = CGRect(x: 0, y: 0, width: 98, height: 98)
+    jump.center = CGPoint(x: area.maxX - inset, y: row)
+    jump.layer.cornerRadius = 49
+    jump.subviews.first?.frame = jump.bounds
+    charge.path =
+      UIBezierPath(
+        arcCenter: CGPoint(x: 49, y: 49), radius: 53, startAngle: -CGFloat.pi / 2,
+        endAngle: 1.5 * .pi, clockwise: true
+      ).cgPath
+    let vertical = area.width < 520
+    let w = min(366, max(0, area.width - (vertical ? 22 : 286)))
+    tip.frame = CGRect(
+      x: area.midX - w / 2 + (vertical ? 0 : 22), y: vertical ? row - 128 : top + 1, width: w,
+      height: 39)
+    result.frame = bounds
+    resultTitle.frame = CGRect(
+      x: area.minX + 20, y: area.midY - 90, width: area.width - 40, height: 50)
+    resultMessage.frame = CGRect(
+      x: area.minX + 20, y: area.midY - 36, width: area.width - 40, height: 36)
+    replay.frame = CGRect(x: area.midX - 106, y: area.midY + 35, width: 212, height: 52)
+    updateProjection()
+  }
+
+  private func updateProjection() {
+    guard bounds.width > 0, bounds.height > 0, let camera = cameraNode.camera else { return }
+    // Shift the frame down optically. A level optical axis keeps the horizon
+    // steady while leaving room for the rider's feet and the next platform.
+    let lens = SCNCamera()
+    lens.fieldOfView = bounds.width < bounds.height ? 60 : 54
+    lens.zNear = camera.zNear
+    lens.zFar = camera.zFar
+    var projection = lens.projectionTransform(withViewportSize: bounds.size)
+    if !overview { projection.m32 = 0.46 * projection.m34 }
+    camera.projectionTransform = projection
+  }
+
+  @objc private func toggleMap() {
+    if complete { return }
+    pauseInput()
+    overview.toggle()
+    stick.isHidden = overview
+    jump.isHidden = overview
+    recenter.isHidden = overview
+    radar.accessibilityLabel = overview ? "冒険に戻る" : "島を見渡す"
+    scene?.fogStartDistance = overview ? 105 : 23
+    scene?.fogEndDistance = overview ? 145 : 59
+    cameraNode.camera?.zFar = overview ? 175 : 90
+    updateProjection()
+    if overview {
+      world.showOverview()
+      say("ミニマップをもう一度タップで戻る", seconds: .infinity)
+    } else {
+      tipUntil = 0
+    }
+  }
+
+  private func say(_ text: String, seconds: Double = 2.3) {
+    tip.text = "  " + text + "  "
+    tipUntil = CACurrentMediaTime() + seconds
+    tip.isHidden = false
+  }
+
+  private func updateProgress() {
+    UserDefaults.standard.set(score, forKey: "islandDew")
+    scoreLabel.text = "しずく   \(score.nonzeroBitCount) / 5"
+    for i in world.drops.indices {
+      let found = score & (1 << i) != 0
+      markers[i].isHidden = found
+      world.drops[i].isHidden = found
+    }
+    boss.node.isHidden = score != 31
+    markers.last?.backgroundColor = score == 31 ? tint(0x3cff88) : tint(0xff6b8b)
+  }
+
+  private func collect() {
+    for (i, key) in world.dropSpots.enumerated() where score & (1 << i) == 0 {
+      let s = world.surfaces[key]
+      if simd_distance(position, s.center) < 1.01 && y >= s.height - 0.24 && y < s.height + 1.7 {
+        score |= 1 << i
+        updateProgress()
+        spray(.init(1, 0.83, 0.09), at: s.center.at(s.height + 1), shards: false)
+        if s.candy != .wax { fx.play(1, 3) }
+        if score == 31 {
+          say("北の風車にカチコチ王が現れた！")
+        } else {
+          let next = score & 1 == 0 ? "広場のマカロン" : "地図の金色の点"
+          say("あと\(5-score.nonzeroBitCount)つ！ \(next)を目指そう")
+        }
+      }
+    }
+    if floorID == 6 && score != 31 && CACurrentMediaTime() > tipUntil {
+      say("カチコチ王を呼び出すには、しずくがあと\(5-score.nonzeroBitCount)つ")
+    }
+  }
+
+  private func restoreRun() {
+    let defaults = UserDefaults.standard
+    lives = min(3, max(0, defaults.object(forKey: "islandLives") as? Int ?? 3))
+    let defeated = defaults.integer(forKey: "islandGuards")
+    for (i, guardNode) in enemies.enumerated() {
+      guardNode.reset(remaining: defeated & (1 << i) == 0 ? 1 : 0)
+    }
+    boss.reset(remaining: score == 31 ? (defaults.object(forKey: "islandKing") as? Int ?? 3) : 3)
+    updateProgress()
+    updateCombat()
+    if lives == 0 {
+      finish(.gameOver, restored: true)
+    } else if boss.defeated {
+      finish(.victory, restored: true)
+    }
+  }
+
+  private func updateCombat() {
+    let defaults = UserDefaults.standard
+    var mask = 0
+    for (i, guardNode) in enemies.enumerated() where guardNode.defeated { mask |= 1 << i }
+    defaults.set(mask, forKey: "islandGuards")
+    defaults.set(lives, forKey: "islandLives")
+    defaults.set(boss.health, forKey: "islandKing")
+    hearts.text = String(repeating: "♥ ", count: lives) + String(repeating: "♡ ", count: 3 - lives)
+    hearts.accessibilityLabel = "残りライフ \(lives)"
+    enemyLabel.text = "鉄の兵隊  \(mask.nonzeroBitCount) / \(enemies.count)"
+    bossLabel.text =
+      "カチコチ王   " + String(repeating: "◆", count: boss.health)
+      + String(repeating: "◇", count: 3 - boss.health)
+    bossLabel.accessibilityLabel = "カチコチ王 残り\(boss.health)"
+  }
+
+  private func finish(_ state: Outcome, restored: Bool = false) {
+    outcome = state
+    pauseInput()
+    for control in hud { control.isHidden = true }
+    bossLabel.isHidden = true
+    velocity = .zero
+    velocityY = 0
+    grace = 0
+    let won = state == .victory
+    if !won && !restored {
+      hearts.isHidden = false
+      rider.tumble()
+    }
+    world.setWindmillRunning(won)
+    resultTitle.text = won ? "ステージクリア！" : "ゲームオーバー"
+    resultMessage.text =
+      won
+      ? "風車が回り、島のやわらかさが戻った！"
+      : "しずく \(score.nonzeroBitCount) / 5　　倒した兵隊 \(enemies.filter{$0.defeated}.count) / \(enemies.count)"
+    replay.setTitle(won ? "もう一度 冒険する" : "最初からやり直す", for: .normal)
+    replay.isHidden = false
+    tipUntil = 0
+    result.isHidden = false
+    result.alpha = 0
+    let delay = restored ? 0 : (won ? 0.85 : 0.55)
+    UIView.animate(withDuration: 0.4, delay: delay, options: []) {
+      self.result.alpha = 1
+      self.hearts.alpha = 0
+    }
+    if won && fighting {
+      velocityY = 3.5
+      lastSurface = 6
+      spray(.init(1, 0.76, 0.19), at: boss.position.at(boss.top), shards: false)
+      spray(
+        .init(1, 0.47, 0.61), at: (world.finish + GroundPoint(0, -3.22)).at(boss.base + 3.25),
+        shards: false)
+    }
+  }
+
+  private func restart() {
+    score = 0
+    outcome = nil
+    result.isHidden = true
+    hearts.alpha = 1
+    rider.reset()
+    for control in hud { control.isHidden = false }
+    lives = 3
+    fighting = false
+    bossLabel.isHidden = true
+    boss.reset(remaining: 3)
+    world.setWindmillRunning(false)
+    for key in broken { world.replaceWax(key, cracked: false) }
+    broken.removeAll()
+    playTime = 0
+    for enemy in enemies { enemy.reset(remaining: 1) }
+    updateCombat()
+    updateProgress()
+    respawn(0)
+    say("もう一度、金のしずくを探そう")
+  }
+
+  private func respawn(_ key: Int) {
+    if overview { toggleMap() }
+    pauseInput()
+    guard !complete else { return }
+    tipUntil = 0
+    checkpoint = key
+    position = key == 0 ? world.spawn : world.surfaces[key].center
+    // Keep the east checkpoint off the fragile candy directly over its centre.
+    if key == 2 { position += GroundPoint(-1.52, 0) }
+    if key == 6 { position += GroundPoint(0, 5.35) }
+    floorID = key
+    lastSurface = key
+    stickyStart = nil
+    launched = -10
+    velocityY = 0
+    y = world.surfaces[key].height
+    velocity = .zero
+    cameraHeight = y
+    arenaWeight = 0
+    heading = .pi
+    orbit = IslandCamera()
+    knockback = .zero
+    grace = key == 0 ? 0 : 1.3
+    lastSafeTime = CACurrentMediaTime()
+    landed = lastSafeTime
+  }
+
+  private func steer(_ touch: UITouch) {
+    let point = touch.location(in: self)
+    let delta = GroundPoint(Float(point.x - stick.center.x), Float(point.y - stick.center.y))
+    let length = simd_length(delta)
+    let raw = length > 9 ? delta / max(41, length) : .zero
+    // Ignore tiny lateral jitter while aiming straight up or down.
+    move = abs(raw.x) < 0.09 ? GroundPoint(0, raw.y) : raw
+    orbit.steer(move)
+    thumb.center = CGPoint(x: 60 + CGFloat(move.x) * 38, y: 60 + CGFloat(move.y) * 38)
+  }
+
+  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+    guard !complete && !overview else { return }
+    for touch in touches {
+      let point = touch.location(in: self)
+      if movementTouch == nil && stick.frame.insetBy(dx: -25, dy: -24).contains(point) {
+        movementTouch = touch
+        steer(touch)
+      } else if jumpTouch == nil && jump.frame.insetBy(dx: -29, dy: -29).contains(point) {
+        jumpTouch = touch
+        if floorID != nil || CACurrentMediaTime() - lastSafeTime < 0.12 {
+          held = CACurrentMediaTime()
+          phase = 0
+          fx.play(world.surfaces[lastSurface].candy?.sound ?? 0, 0)
+        }
+      } else if lookTouch == nil {
+        lookTouch = touch
+        dragStart = point
+        dragAxis = nil
+      }
+    }
+  }
+
+  override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+    for touch in touches {
+      if touch === movementTouch { steer(touch) }
+      if touch === lookTouch {
+        let before = touch.previousLocation(in: self)
+        let now = touch.location(in: self)
+        let dx = abs(now.x - dragStart.x)
+        let dy = abs(now.y - dragStart.y)
+        if dragAxis == nil, max(dx, dy) > 10 {
+          dragAxis = dy > dx * 1.35 ? .vertical : .horizontal
+          if dragAxis == .horizontal { orbit.beginDrag() }
+        }
+        if dragAxis == .horizontal {
+          orbit.drag(dx: Float(now.x - before.x))
+        }
+      }
+    }
+  }
+
+  override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+    for touch in touches {
+      if touch === movementTouch {
+        move = .zero
+        orbit.steer(.zero)
+        movementTouch = nil
+        thumb.center = CGPoint(x: 60, y: 60)
+      }
+      if touch === lookTouch {
+        if dragAxis == .horizontal {
+          orbit.endDrag(at: CACurrentMediaTime())
+        }
+        lookTouch = nil
+        dragAxis = nil
+      }
+      if touch === jumpTouch {
+        jumpTouch = nil
+        guard let began = held else { continue }
+        held = nil
+        let now = CACurrentMediaTime()
+        if floorID != nil || now - lastSafeTime < 0.12 {
+          let pad = world.surfaces[lastSurface].candy
+          let jumpCharge = min(1, Float(now - began) / 0.82)
+          velocityY = 7.1 + jumpCharge * 3.5 + (pad == nil ? 0 : 2.45)
+          if pad == .foam { velocityY += 0.6 }
+          launched = now
+          launchDepth = jumpCharge
+          if case .slime = pad { stickyStart = position }
+          floorID = nil
+          lastSafeTime = -1
+          fx.play(pad?.sound ?? 0, 3)
+        }
+      }
+    }
+  }
+
+  override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { pauseInput() }
+  @objc private func pauseInput() {
+    move = .zero
+    orbit.steer(.zero)
+    dragAxis = nil
+    thumb.center = CGPoint(x: 60, y: 60)
+    movementTouch = nil
+    jumpTouch = nil
+    lookTouch = nil
+    held = nil
+    previousTime = 0
+    fx.stop()
+  }
+
+  private func land(on key: Int, at time: Double) {
+    let s = world.surfaces[key]
+    floorID = key
+    y = s.height
+    velocityY = 0
+    lastSurface = key
+    lastSafeTime = time
+    landed = time
+    if s.candy == nil && !s.bridge { checkpoint = key }
+    guard let candy = s.candy else {
+      fx.play(0, 0)
+      return
+    }
+    if candy == .wax && broken.insert(key).inserted {
+      world.replaceWax(key, cracked: true)
+      spray(.init(1, 0.86, 0.57), at: s.center.at(y + 0.04), shards: true)
+      fx.crack()
+    } else {
+      fx.play(candy.sound, 0)
+      if candy == .foam { spray(.init(0.68, 0.94, 1), at: s.center.at(y), shards: false) }
+    }
+  }
+
+  private func spray(_ color: SIMD3<Float>, at p: SIMD3<Float>, shards: Bool) {
+    for i in 0..<16 {
+      let a = Float(i) * 2.39996
+      let n = SCNNode()
+      if shards {
+        let shape = UIBezierPath()
+        shape.move(to: .zero)
+        shape.addLine(to: CGPoint(x: 0.25, y: 0.09))
+        shape.addLine(to: CGPoint(x: 0.035, y: 0.34))
+        shape.close()
+        n.geometry = SCNShape(path: shape, extrusionDepth: 0.045)
+      } else {
+        n.geometry = SCNSphere(radius: 0.045 + CGFloat(i % 4) * 0.023)
+      }
+      let m = SCNMaterial()
+      m.diffuse.contents = UIColor(
+        red: CGFloat(color.x), green: CGFloat(color.y), blue: CGFloat(color.z), alpha: 1)
+      n.geometry?.materials = [m]
+      world.root.addChildNode(n)
+      n.simdPosition = p
+      n.runAction(
+        .sequence([
+          .customAction(duration: 0.78) { node, elapsed in
+            let t = Float(elapsed)
+            let radius = 0.25 + t * Float(i % 5 + 3) * 0.44
+            let h = t * (Float(i % 4) * 0.7 + 3.0) - (shards ? 8 : 3) * t * t
+            node.simdPosition = p + SIMD3(radius * cos(a), h, radius * sin(a))
+            node.eulerAngles = SCNVector3(9 * t, a, t * 14)
+            node.opacity = CGFloat(max(0, 1 - t * t * 1.65))
+          }, .removeFromParentNode(),
+        ]))
+    }
+  }
+
+  private func movePlayer(_ dt: Float, _ now: Double) {
+    let direction = orbit.direction
+    let speed: Float = held == nil ? 5.65 : 0
+    let acceleration: Float = floorID != nil ? 18 : 10
+    velocity += (direction * speed - velocity) * min(1, dt * acceleration)
+    if simd_length_squared(direction) > 0.01 {
+      let turn = atan2(direction.x, direction.y) - heading
+      heading += atan2(sin(turn), cos(turn)) * min(1, dt * 16)
+    }
+    playTime += dt
+    grace = max(0, grace - dt)
+    for enemy in enemies { enemy.patrol(playTime) }
+    let summit = world.arena
+    let inArena = score == 31 && y >= summit.height - 0.1 && summit.contains(position, margin: 0.18)
+    if inArena != fighting {
+      fighting = inArena
+      bossLabel.isHidden = !inArena
+      if inArena {
+        say("赤い矢印から横へ逃げて、止まったら王冠を踏もう", seconds: 3.6)
+      } else {
+        boss.reset(remaining: boss.health)
+      }
+    }
+    if fighting && boss.confront(position, dt: dt) && held == nil { fx.rush() }
+    var next = position + (velocity + knockback) * dt
+    knockback *= exp(-dt * 7.5)
+    // Let the soft pad cradle the player as they charge, including edge landings.
+    if held != nil, let key = floorID, world.surfaces[key].candy != nil {
+      next += (world.surfaces[key].center - next) * min(1, dt * 5)
+    }
+    for solid in world.solids where y < solid.top {
+      let delta = next - solid.center
+      let distance = simd_length(delta)
+      if distance < solid.radius + 0.21 {
+        next = solid.center + delta / max(distance, 0.001) * (solid.radius + 0.21)
+      }
+    }
+    // Sweep down through the highest floor underfoot. Raised tiers also act
+    // as walls until the jump clears their lip.
+    var support: Int?
+    let stepUp: Float = floorID == nil ? 0.04 : 0.65
+    for s in world.surfaces where s.height > y + stepUp {
+      guard !s.bridge && s.contains(next) else { continue }
+      let delta = next - s.center
+      next = s.center + delta / max(0.001, simd_length(delta)) * (s.radius + 0.001)
+    }
+    position = next
+    for (id, s) in world.surfaces.enumerated()
+    where s.contains(position, margin: 0.08) && s.height <= y + stepUp {
+      if let prev = support, world.surfaces[prev].height >= s.height { continue }
+      support = id
+    }
+    let previousY = y
+    velocityY -= 22 * dt
+    y += velocityY * dt
+    interactWithEnemies(from: previousY, now: now)
+    if complete { return }
+    if let key = support, velocityY <= 0, y <= world.surfaces[key].height {
+      if key != floorID { land(on: key, at: now) }
+      velocityY = 0
+      y = world.surfaces[key].height
+      lastSafeTime = now
+    } else {
+      floorID = nil
+    }
+    if y < -1.43 {
+      respawn(checkpoint)
+      say("着地した広場から、もう一度！")
+    }
+    shadow.isHidden = support == nil
+    if let key = support {
+      let s = world.surfaces[key]
+      shadow.simdPosition = position.at(s.height + 0.018)
+      shadow.opacity = CGFloat(0.23 / max(1, 1 + (y - s.height) * 0.55))
+      shadow.isHidden = s.candy != nil && floorID != nil
+    }
+  }
+
+  private func animate(_ time: Double, _ dt: Float, travel: Float) {
+    let age = Float(time - landed)
+    let current = floorID.flatMap { world.surfaces[$0].candy }
+    let pressing = held.map { Float(time - $0) } ?? 0
+    let amount = min(1, pressing / 0.82)
+    if held != nil {
+      let next = pressing > 0.82 ? 2 : pressing > 0.09 ? 1 : 0
+      if next != phase {
+        phase = next
+        fx.play(current?.sound ?? 0, next)
+      }
+    }
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    charge.strokeEnd = CGFloat(amount)
+    CATransaction.commit()
+    let impulse: Float
+    switch current {
+    case .pudding: impulse = 0.46 * exp(-age * 3.4) * cos(18 * age)
+    case .jelly: impulse = 0.56 * exp(-age * 4.3) * cos(25 * age)
+    case .macaron: impulse = 0.43 * exp(-age * 4.7)
+    case .slime: impulse = 0.50 * exp(-age * 3.7)
+    default: impulse = exp(-age * 6) * cos(age * 19) * 0.46
+    }
+    let press: Float = held != nil ? 0.16 + amount * 0.84 : impulse
+    let onGround = floorID != nil
+    let release = Float(time - launched)
+    let spring = launchDepth * max(0, 1 - release / 0.075)
+    let squash =
+      onGround ? press : spring - max(0, min(0.26, abs(velocityY) * 0.026)) * (1 - spring)
+    var sink: Float = world.surfaces[lastSurface].candy != nil && !onGround ? 0.62 * spring : 0
+    for (i, node) in world.soft {
+      let s = world.surfaces[i]
+      let old = pressure[i] ?? 0
+      guard i == floorID || pressure[i] != nil else { continue }
+      let elasticity: Float = s.candy?.sound == 1 ? 13 : 5
+      var force = i == floorID ? press : old * exp(-dt * elasticity)
+      if abs(force) < 0.001 { force = 0 }
+      if force == 0 && i != floorID { pressure[i] = nil } else { pressure[i] = force }
+      let dist = simd_length_squared(position - s.center)
+      if i == floorID { sink = force * (0.20 + 0.42 * exp(-1.55 * dist)) }
+      world.library.deform(node, pressure: force, shadow: i == floorID ? 1 : 0, height: s.height)
+    }
+    // Use actual ground travel so pushing against a wall stays silent.
+    let walking = onGround && held == nil && orbit.speed > 0 && !overview && !complete
+    let speed = walking && dt > 0 ? travel / dt : 0
+    let gait = min(1, speed / 4)
+    if speed > 0.1 {
+      // abs(sin(walk)) touches the floor at the start and every half cycle.
+      let next = walk + travel * 2.2
+      let contact = walk == 0 || Int(next / .pi) != Int(walk / .pi)
+      walk = next.truncatingRemainder(dividingBy: 2 * .pi)
+      if contact && age > 0.16 && time - lastFootstep > 0.14 {
+        fx.footstep(current?.sound ?? 0, strength: gait, pan: walk < .pi ? -0.11 : 0.11)
+        lastFootstep = time
+      }
+    } else {
+      walk = 0
+    }
+    let step = gait * abs(sin(walk))
+    hero.simdPosition = position.at(y - sink + 0.19 * step)
+    hero.simdEulerAngles = .init(0.075 * gait, heading, gait * 0.065 * sin(walk))
+    rider.pose(compression: squash + 0.33 * gait * (1 - step), speed: velocityY, time: playTime)
+    hero.opacity = grace > 0 && sin(playTime * 21) > 0 ? 0.53 : 1
+    strand.isHidden = true
+    if let anchor = stickyStart, !onGround && release < 0.32 {
+      let source = anchor.at(
+        world.surfaces[lastSurface].height - 0.62 * (pressure[lastSurface] ?? 0))
+      let offset = hero.simdPosition + SIMD3<Float>(0, 0.09, 0) - source
+      let length = simd_length(offset)
+      if length > 0.02 {
+        let thickness = 0.18 * (1 - release / 0.32)
+        strand.isHidden = false
+        strand.simdPosition = source + offset / 2
+        strand.simdOrientation = simd_quatf(from: SIMD3(0, 1, 0), to: offset / length)
+        strand.simdScale = .init(thickness, length * 0.52, thickness)
+      }
+    } else {
+      stickyStart = nil
+    }
+    pointer.center = mapPoint(position)
+  }
+
+  private func camera(_ dt: Float) {
+    if overview {
+      let aspect = Float(bounds.width / max(1, bounds.height))
+      let distance = max(60, 68 / max(aspect, 0.48))
+      let target = world.mapCenter.at(3.2)
+      cameraNode.simdPosition = target + simd_normalize(SIMD3<Float>(2.6, 9.3, 7.45)) * distance
+      cameraNode.simdLook(at: target)
+      return
+    }
+    orbit.advance(
+      dt, now: CACurrentMediaTime(), auto: autoTurn, dragging: dragAxis == .horizontal,
+      grounded: floorID != nil && held == nil && !complete)
+    pointer.transform = CGAffineTransform(rotationAngle: CGFloat(-orbit.yaw))
+    // Follow the landing surface, not each hop. Only a large change in
+    // elevation needs to move the camera before the rider lands.
+    let level = world.surfaces[lastSurface].height
+    cameraHeight += (level - cameraHeight) * (1 - exp(-dt * 6))
+    cameraHeight = min(y + 1.1, max(y - 4.25, cameraHeight))
+    let back = GroundPoint(sin(orbit.yaw), cos(orbit.yaw))
+    // Ease the framing towards the arena as the rider crosses the centre.
+    // A dash behind the rider must not take the king past the camera.
+    let targetWeight: Float = fighting && !complete ? 1 : 0
+    arenaWeight += (targetWeight - arenaWeight) * (1 - exp(-dt * 4.5))
+    let delta = world.finish - position
+    let along = simd_dot(delta, back)
+    let extra = max(0, 6.05 + along)
+    let offset = (delta - back * along) * 0.36 + back * extra
+    let eye = (position + back * 8.6 + offset * arenaWeight).at(
+      cameraHeight + 4.8 + 0.45 * arenaWeight)
+    cameraNode.simdPosition = eye
+    cameraNode.simdOrientation = simd_quatf(angle: orbit.yaw, axis: SIMD3(0, 1, 0))
+    world.updateObstructions(from: eye, to: position.at(y + 0.95))
+  }
+
+  @objc private func tick() {
+    let now = CACurrentMediaTime()
+    let elapsed = previousTime == 0 ? 1 / 60.0 : min(0.05, now - previousTime)
+    previousTime = now
+    let dt = Float(elapsed)
+    let previousPosition = position
+    if !complete && !overview {
+      // Bound each integration step even when the frame rate drops.
+      let count = max(1, Int(ceil(elapsed * 90)))
+      for _ in 0..<count {
+        movePlayer(dt / Float(count), now)
+        if complete { break }
+      }
+      if !complete { collect() }
+    } else if outcome == .victory && fighting && floorID == nil {
+      // Finish the last bounce in front of the newly unlocked windmill.
+      velocityY -= 22 * dt
+      y += velocityY * dt
+      let turn = orbit.yaw - heading
+      heading += atan2(sin(turn), cos(turn)) * min(1, dt * 10)
+      if y <= boss.base {
+        floorID = 6
+        y = boss.base
+        velocityY = 0
+        landed = now
+      }
+    }
+    tip.isHidden = now > tipUntil
+    animate(now, dt, travel: simd_distance(previousPosition, position))
+    camera(dt)
+  }
+}
+
+extension IslandView {
+  private func interactWithEnemies(from oldY: Float, now: Double) {
+    if fighting && contact(boss, from: oldY, now: now) { return }
+    for enemy in enemies {
+      if contact(enemy, from: oldY, now: now) { return }
+    }
+  }
+
+  private func contact(_ enemy: IronGuard, from oldY: Float, now: Double) -> Bool {
+    guard !enemy.defeated && enemy.cooldown == 0 else { return false }
+    let offset = position - enemy.position
+    let distance = simd_length(offset)
+    guard distance < enemy.reach && y > enemy.base - 0.25 else { return false }
+    // Resolve the downward crossing first, even if a short hop ends in the
+    // same physics step. A side contact cannot count as a stomp.
+    if velocityY < 0 && floorID == nil && oldY >= enemy.top - 0.045 && y <= enemy.top + 0.015 {
+      enemy.strike(from: position)
+      updateCombat()
+      y = enemy.top
+      velocityY = enemy.king ? 10 : 10.8
+      launched = now
+      launchDepth = 0.85
+      lastSafeTime = -1
+      stickyStart = nil
+      knockback = .zero
+      held = nil
+      spray(.init(1, 0.76, 0.29), at: enemy.position.at(enemy.top - 0.14), shards: true)
+      if enemy.king {
+        if enemy.defeated { finish(.victory) } else { say("王冠にひびが入った！ あと\(enemy.health)回") }
+      }
+      fx.clang()
+      return true
+    }
+    guard grace <= 0, distance < enemy.reach - 0.045, y < enemy.top - 0.075 else { return false }
+    lives -= 1
+    updateCombat()
+    if lives == 0 { finish(.gameOver) }
+    fx.play(2, 2)
+    if complete { return true }
+    hearts.transform = CGAffineTransform(scaleX: 1.18, y: 1.18)
+    UIView.animate(withDuration: 0.32) { self.hearts.transform = .identity }
+    let away = distance > 0.001 ? offset / distance : GroundPoint(0, 1)
+    knockback = away * 8.5
+    velocity = .zero
+    velocityY = 3.65
+    grace = 1.65
+    floorID = nil
+    held = nil
+    lastSafeTime = -1
+    say(enemy.king ? "王冠を上から踏もう！" : "上から金の天板を狙おう！", seconds: 1.5)
+    return true
+  }
+}
+
+// Angles describe the camera's position behind the rider, measured from +Z.
+// A stationary thumb defines a world-space course, even during a 180° turn.
+private struct IslandCamera {
+  private(set) var yaw: Float = 0
+  private var dragYaw: Float = 0
+  private var manualUntil: Double = 0
+  private var returning = false
+  private var recentTurn: Float = 1
+  private var stickAngle: Float?
+  private var inputYaw: Float = 0
+  private(set) var course: Float = 0
+  private(set) var speed: Float = 0
+
+  private func wrapped(_ a: Float) -> Float { atan2(sin(a), cos(a)) }
+
+  mutating func steer(_ input: GroundPoint) {
+    speed = simd_length(input)
+    guard speed > 0 else {
+      stickAngle = nil
+      return
+    }
+    let offset = atan2(-input.x, -input.y)
+    if let previous = stickAngle {
+      let change = wrapped(offset - previous)
+      // Radial movement controls speed. Thumb jitter must not continually
+      // rebase the travel direction on the camera's own rotation.
+      guard abs(change) > 0.075 || (offset == 0 && previous != 0) else { return }
+      if abs(change) > 1.85 || abs(offset) < 0.06 {
+        inputYaw = yaw
+      } else if abs(offset) < abs(previous) {
+        // Moving back towards "up" first absorbs the angle already
+        // covered by the camera. The remaining motion steers the rider.
+        let travel = wrapped(yaw - inputYaw)
+        let correction = min(max(-change, min(0, travel)), max(0, travel))
+        inputYaw = wrapped(inputYaw + correction)
+      }
+    } else {
+      inputYaw = yaw
+    }
+    stickAngle = offset
+    course = wrapped(inputYaw + offset)
+  }
+
+  var direction: GroundPoint { -GroundPoint(sin(course), cos(course)) * speed }
+
+  mutating func beginDrag() {
+    returning = false
+    dragYaw = yaw
+  }
+
+  mutating func drag(dx: Float) {
+    dragYaw = wrapped(dragYaw - dx * 0.006)
+  }
+
+  mutating func endDrag(at now: Double) {
+    manualUntil = now + 1.25
+  }
+
+  mutating func recenter() {
+    manualUntil = 0
+    returning = true
+  }
+
+  mutating func advance(_ dt: Float, now: Double, auto: Bool, dragging: Bool, grounded: Bool) {
+    let manual = !returning && (dragging || now < manualUntil || !auto)
+    if !manual && !grounded && !returning { return }
+    let target = manual ? dragYaw : course
+    var error = wrapped(target - yaw)
+    // Avoid flipping between left and right when the stick is near straight back.
+    if abs(error) > .pi - 0.12 {
+      if error * recentTurn < 0 { error += recentTurn * 2 * .pi }
+    } else if abs(error) > 0.06 {
+      recentTurn = error > 0 ? 1 : -1
+    }
+    let rate: Float = manual ? 14 : (returning ? 11 : 5.8)
+    let limit: Float = dt * (manual || returning ? 6.2 : 3.25)
+    let alpha = 1 - exp(-rate * dt)
+    let step = min(limit, max(-limit, error * alpha))
+    yaw = wrapped(yaw + step)
+    if manual, speed > 0 {
+      // Only an intentional orbit can turn a held course.
+      course = wrapped(course + step)
+      inputYaw = wrapped(inputYaw + step)
+    }
+    if returning && abs(error) < 0.01 {
+      returning = false
+      dragYaw = yaw
+    }
+  }
+}

@@ -27,6 +27,11 @@
 		0DFD6968227694E8000DBD93 /* CGPoint+Addition.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DFD6967227694E8000DBD93 /* CGPoint+Addition.swift */; };
 		49C8DBE22E7A83870071CC9B /* MunyuApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49C8DBE12E7A83870071CC9B /* MunyuApp.swift */; };
 		49C8DBE42E7A83890071CC9B /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49C8DBE32E7A83890071CC9B /* ContentView.swift */; };
+		AE70E2220000000000000000 /* Footing.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE70E1110000000000000000 /* Footing.swift */; };
+		AE70E2220000000000000004 /* Miniature.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE70E1110000000000000004 /* Miniature.swift */; };
+		AE70E2220000000000000001 /* Adventure.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE70E1110000000000000001 /* Adventure.swift */; };
+		AE70E2220000000000000003 /* IslandCast.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE70E1110000000000000003 /* IslandCast.swift */; };
+		AE70E2220000000000000002 /* CandyIsland.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE70E1110000000000000002 /* CandyIsland.swift */; };
 		49C8DC512E7AEB6C0071CC9B /* GameCenterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49C8DC502E7AEB6C0071CC9B /* GameCenterView.swift */; };
 		49EF5314257B3AE4001396C8 /* GameKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 49EF5313257B3AE4001396C8 /* GameKit.framework */; };
 		A1C0DE01000000000000000B /* Caterpillar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0DE01000000000000000A /* Caterpillar.swift */; };
@@ -80,6 +85,11 @@
 		0DFD6967227694E8000DBD93 /* CGPoint+Addition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CGPoint+Addition.swift"; sourceTree = "<group>"; };
 		49C8DBE12E7A83870071CC9B /* MunyuApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MunyuApp.swift; sourceTree = "<group>"; };
 		49C8DBE32E7A83890071CC9B /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		AE70E1110000000000000000 /* Footing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Footing.swift; sourceTree = "<group>"; };
+		AE70E1110000000000000004 /* Miniature.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Miniature.swift; sourceTree = "<group>"; };
+		AE70E1110000000000000001 /* Adventure.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Adventure.swift; sourceTree = "<group>"; };
+		AE70E1110000000000000003 /* IslandCast.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IslandCast.swift; sourceTree = "<group>"; };
+		AE70E1110000000000000002 /* CandyIsland.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CandyIsland.swift; sourceTree = "<group>"; };
 		49C8DC4F2E7AE99C0071CC9B /* Munyu.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Munyu.entitlements; sourceTree = "<group>"; };
 		49C8DC502E7AEB6C0071CC9B /* GameCenterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameCenterView.swift; sourceTree = "<group>"; };
 		49EF5313257B3AE4001396C8 /* GameKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = GameKit.framework; path = System/Library/Frameworks/GameKit.framework; sourceTree = SDKROOT; };
@@ -208,6 +218,11 @@
 				0D54E6D4227462E800AADEA2 /* TitleScene.swift */,
 				49C8DBE12E7A83870071CC9B /* MunyuApp.swift */,
 				49C8DBE32E7A83890071CC9B /* ContentView.swift */,
+				AE70E1110000000000000000 /* Footing.swift */,
+				AE70E1110000000000000004 /* Miniature.swift */,
+				AE70E1110000000000000001 /* Adventure.swift */,
+				AE70E1110000000000000003 /* IslandCast.swift */,
+				AE70E1110000000000000002 /* CandyIsland.swift */,
 			);
 			path = Title;
 			sourceTree = "<group>";
@@ -396,6 +411,11 @@
 				0DFD6954227555E5000DBD93 /* SKLabelNode+Addition.swift in Sources */,
 				0DFD69642275932D000DBD93 /* ObjectPosition.swift in Sources */,
 				49C8DBE42E7A83890071CC9B /* ContentView.swift in Sources */,
+				AE70E2220000000000000000 /* Footing.swift in Sources */,
+				AE70E2220000000000000004 /* Miniature.swift in Sources */,
+				AE70E2220000000000000001 /* Adventure.swift in Sources */,
+				AE70E2220000000000000003 /* IslandCast.swift in Sources */,
+				AE70E2220000000000000002 /* CandyIsland.swift in Sources */,
 				0D048FD3227897DD00852FFA /* Difficulty.swift in Sources */,
 				A1C0DE04000000000000000B /* AdManager.swift in Sources */,
 				A1C0DE01000000000000000B /* Caterpillar.swift in Sources */,

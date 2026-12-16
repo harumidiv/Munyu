@@ -29,3 +29,22 @@ class MunyuTests: XCTestCase {
         XCTAssertFalse(model.isCollision(item1: position1, item2: position2, range: range))
     }
 }
+
+final class JumpPlanTests: XCTestCase {
+    func testReachablePlatformsAndNoSkipping() {
+        for step in 0..<420 {
+            let plan = JumpPlan(step: step)
+            let seconds = Double((plan.gap - JumpPlan.minimum) / JumpPlan.range)
+            XCTAssertTrue(plan.hits(JumpPlan.distance(seconds)))
+            XCTAssertFalse(plan.hits(JumpPlan.distance(0)))
+            XCTAssertGreaterThan(plan.offset(2) - 1.37, JumpPlan.distance(1))
+            XCTAssertEqual(JumpPlan(step: step + 1).offset(-1), -plan.gap)
+        }
+    }
+
+    func testOverchargeAndShortJump() {
+        XCTAssertTrue(JumpPlan(step: 0).hits(JumpPlan.distance(0.8)))
+        XCTAssertFalse(JumpPlan(step: 1).hits(JumpPlan.distance(1.1)))
+        XCTAssertFalse(JumpPlan(step: 0).hits(JumpPlan.distance(0.2)))
+    }
+}
