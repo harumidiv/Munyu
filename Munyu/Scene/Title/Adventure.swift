@@ -2,14 +2,17 @@ import SceneKit
 import SwiftUI
 
 struct Adventure: UIViewRepresentable {
+  let stage: Stage.ID
   @Binding var quiet: Bool
+  let enter: (Stage.ID) -> Void
   let stairs: () -> Void
 
   func makeUIView(context: Context) -> IslandView {
-    let view = IslandView(frame: .zero, options: nil)
+    let view = IslandView(stage: .named(stage))
     view.setup()
     view.toggleSound = { quiet.toggle() }
     view.stairs = stairs
+    view.enter = enter
     return view
   }
   func updateUIView(_ view: IslandView, context: Context) {
@@ -28,7 +31,8 @@ extension Footing {
 }
 
 final class IslandView: SCNView {
-  private let world = CandyIsland()
+  private let stage: Stage
+  private let world: CandyIsland
   private let hero = SCNNode(), cameraNode = SCNNode(), shadow = SCNNode()
   private let fx = Feedback()
   private let rider = PogoRider()
@@ -71,7 +75,12 @@ final class IslandView: SCNView {
   private var walk: Float = 0
   private var lastFootstep = -10.0
   private var broken = Set<Int>()
-  private var score = UserDefaults.standard.integer(forKey: "islandDew") & 31
+  private var score = 0
+  private var leaving = false
+  private let cover = UIView()
+  private let home = UIButton(type: .system)
+  /// Every drop found: the king or the last star is waiting.
+  private var ready: Bool { score == stage.allDrops }
   private enum Outcome { case victory, gameOver }
   private var outcome: Outcome?
   private var complete: Bool { outcome != nil }
@@ -96,19 +105,31 @@ final class IslandView: SCNView {
   private let ink = tint(0x413551)
   var toggleSound: (() -> Void)?
   var stairs: (() -> Void)?
+  var enter: ((Stage.ID) -> Void)?
+
+  init(stage: Stage) {
+    self.stage = stage
+    world = CandyIsland(stage)
+    super.init(frame: .zero, options: nil)
+  }
+  required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+  /// The first course keeps the keys it had when it was the only one.
+  private func key(_ name: String) -> String { stage.id.rawValue + name }
 
   func setup() {
     isMultipleTouchEnabled = true
     antialiasingMode = .multisampling2X
-    backgroundColor = tint(0x9adfff)
-    let stage = SCNScene()
-    scene = stage
-    Bakery.light(stage)
-    stage.background.contents = tint(0x9adfff)
-    stage.fogColor = tint(0xc4efff)
-    stage.fogStartDistance = 23
-    stage.fogEndDistance = 59
-    let root = stage.rootNode
+    let theme = stage.theme
+    backgroundColor = tint(theme.sky)
+    let space = SCNScene()
+    scene = space
+    Bakery.light(space)
+    space.background.contents = theme.backdrop
+    space.fogColor = tint(theme.haze)
+    space.fogStartDistance = 23
+    space.fogEndDistance = 59
+    let root = space.rootNode
     root.addChildNode(world.root)
     strand.isHidden = true
     strand.geometry?.firstMaterial?.diffuse.contents = tint(0x5fdf9a)
@@ -117,13 +138,13 @@ final class IslandView: SCNView {
     root.addChildNode(hero)
     hero.addChildNode(rider.node)
     rider.node.simdScale = .init(repeating: 0.89)
-    for (i, spot) in CandyIsland.foes.enumerated() {
+    for (i, spot) in stage.foes.enumerated() {
       let enemy = spot.spawn(
         height: world.surfaces[spot.surface].height, phase: i == 0 ? -1.2 : Float(i) * 1.8)
       enemies.append(enemy)
       root.addChildNode(enemy.node)
     }
-    root.addChildNode(boss.node)
+    if stage.goal == .king { root.addChildNode(boss.node) }
     let disc = SCNCylinder(radius: 0.56, height: 0.012)
     disc.firstMaterial?.lightingModel = .constant
     disc.firstMaterial?.diffuse.contents = tint(0x543554)
@@ -134,8 +155,8 @@ final class IslandView: SCNView {
       let sun = SCNNode()
       let light = SCNLight()
       light.type = ambient ? .ambient : .directional
-      light.intensity = ambient ? 407 : 846
-      light.color = ambient ? tint(0xe5e2ff) : tint(0xfff5e1)
+      light.intensity = (ambient ? 407 : 846) * theme.brightness
+      light.color = tint(ambient ? theme.shade : theme.sun)
       if !ambient {
         light.castsShadow = true
         light.shadowColor = tint(0x392354).withAlphaComponent(0.37)
@@ -165,21 +186,47 @@ final class IslandView: SCNView {
     root.addChildNode(cameraNode)
     pointOfView = cameraNode
     position = world.spawn
+    y = world.surfaces[0].height
+    cameraHeight = y
     buildControls()
     restoreRun()
     if !complete {
-      say(score == 31 ? "山頂でカチコチ王を倒して、風車を取り戻そう！" : "カチコチ王が風車を止めた！ 金のしずくを5つ集めよう", seconds: 4)
+      say(ready && stage.isCourse ? goalHint : stage.intro, seconds: 4)
       DispatchQueue.main.asyncAfter(deadline: .now() + 4.1) { [weak self] in
         guard let self, !self.complete, !self.overview, self.tipUntil < CACurrentMediaTime(),
           self.window != nil
         else { return }
-        self.say("空中でもう一度ジャンプを押すと「むにゅプレス」！", seconds: 4)
+        self.say(
+          self.stage.isCourse
+            ? "スターは3つ！ ゴール・敵の全滅・どこかに隠れた1つ" : "空中でもう一度ジャンプを押すと「むにゅプレス」！", seconds: 4)
       }
     }
+    cover.backgroundColor = tint(theme.haze)
+    cover.isUserInteractionEnabled = false
+    addSubview(cover)
+    UIView.animate(withDuration: 0.5, delay: 0.1) { self.cover.alpha = 0 }
     tick()
     NotificationCenter.default.addObserver(
       self, selector: #selector(pauseInput), name: UIApplication.willResignActiveNotification,
       object: nil)
+  }
+
+  private var goalHint: String {
+    stage.goal == .king ? "頂上でカチコチ王を倒そう！" : "頂上に大きなスターが現れた！"
+  }
+
+  /// Fades out before the next course is built, which takes a moment.
+  private func travel(to id: Stage.ID) {
+    guard !leaving else { return }
+    leaving = true
+    pauseInput()
+    cover.backgroundColor = tint(Stage.named(id).theme.haze)
+    bringSubviewToFront(cover)
+    UIView.animate(withDuration: 0.35) {
+      self.cover.alpha = 1
+    } completion: { _ in
+      self.enter?(id)
+    }
   }
 
   override func didMoveToWindow() {
@@ -197,7 +244,7 @@ final class IslandView: SCNView {
   }
 
   private func buildControls() {
-    for v in hud + [bossLabel, replay] {
+    for v in hud + [bossLabel, replay, home] {
       addSubview(v)
       v.isUserInteractionEnabled = v is UIButton
       v.backgroundColor = .white.withAlphaComponent(0.88)
@@ -258,13 +305,16 @@ final class IslandView: SCNView {
     recenter.setImage(UIImage(systemName: "camera.rotate.fill"), for: .normal)
     recenter.accessibilityLabel = "進行方向にカメラを戻す"
     recenter.addAction(UIAction { [weak self] _ in self?.orbit.recenter() }, for: .touchUpInside)
-    for button in [sound, menu, recenter, replay] { button.tintColor = ink }
+    for button in [sound, menu, recenter, replay, home] { button.tintColor = ink }
     sound.addAction(UIAction { [weak self] _ in self?.toggleSound?() }, for: .touchUpInside)
     menu.setImage(UIImage(systemName: "ellipsis"), for: .normal)
     menu.accessibilityLabel = "メニュー"
     menu.showsMenuAsPrimaryAction = true
     configureMenu()
-    replay.setTitle("もう一度 冒険する", for: .normal)
+    home.setTitle("お城の広場へ", for: .normal)
+    home.titleLabel?.font = .boldSystemFont(ofSize: 17)
+    home.backgroundColor = tint(0xffdb75)
+    home.addAction(UIAction { [weak self] _ in self?.travel(to: .hub) }, for: .touchUpInside)
     replay.titleLabel?.font = .boldSystemFont(ofSize: 17)
     replay.isHidden = true
     replay.addAction(UIAction { [weak self] _ in self?.restart() }, for: .touchUpInside)
@@ -275,6 +325,7 @@ final class IslandView: SCNView {
     result.addSubview(resultTitle)
     result.addSubview(resultMessage)
     result.addSubview(replay)
+    result.addSubview(home)
     for label in [resultTitle, resultMessage] {
       label.textColor = .white
       label.textAlignment = .center
@@ -282,11 +333,11 @@ final class IslandView: SCNView {
     }
     resultTitle.font = .systemFont(ofSize: 34, weight: .heavy)
     resultMessage.font = .boldSystemFont(ofSize: 16)
-    replay.backgroundColor = tint(0xffdb75)
+    replay.backgroundColor = .white
   }
 
   private func configureMenu() {
-    menu.menu = UIMenu(children: [
+    var actions = [
       UIAction(title: "島全体の表示切り替え", image: UIImage(systemName: "map")) { [weak self] _ in
         self?.toggleMap()
       },
@@ -305,13 +356,20 @@ final class IslandView: SCNView {
         if autoTurn { orbit.recenter() } else { orbit.beginDrag() }
         configureMenu()
       },
-      UIAction(title: "広場に戻る", image: UIImage(systemName: "house")) { [weak self] _ in
+      UIAction(title: "スタート地点に戻る", image: UIImage(systemName: "arrow.uturn.backward")) { [weak self] _ in
         self?.respawn(0)
       },
       UIAction(title: "階段で遊ぶ", image: UIImage(systemName: "stairs")) { [weak self] _ in
         self?.stairs?()
       },
-    ])
+    ]
+    if stage.id != .hub {
+      actions.insert(
+        UIAction(title: "お城の広場へ", image: UIImage(systemName: "house")) { [weak self] _ in
+          self?.travel(to: .hub)
+        }, at: 0)
+    }
+    menu.menu = UIMenu(children: actions)
   }
   private func configureRadar() {
     radar.isUserInteractionEnabled = true
@@ -331,10 +389,10 @@ final class IslandView: SCNView {
       patch.backgroundColor = UIColor.white.withAlphaComponent(s.candy != nil ? 0.7 : 0.32)
       radar.addSubview(patch)
     }
-    for key in world.dropSpots + [6] {
+    for key in world.dropSpots + (stage.isCourse ? [stage.summit] : []) {
       let marker = UIView(frame: CGRect(x: 0, y: 0, width: 8, height: 8))
       marker.layer.cornerRadius = 4
-      marker.backgroundColor = key == 6 ? tint(0xff6b8b) : tint(0xffda24)
+      marker.backgroundColor = key == stage.summit ? tint(0xff6b8b) : tint(0xffda24)
       marker.layer.borderColor = UIColor.white.cgColor
       marker.layer.borderWidth = 1
       marker.center = mapPoint(world.surfaces[key].center)
@@ -407,7 +465,9 @@ final class IslandView: SCNView {
       x: area.minX + 20, y: area.midY - 90, width: area.width - 40, height: 50)
     resultMessage.frame = CGRect(
       x: area.minX + 20, y: area.midY - 36, width: area.width - 40, height: 36)
-    replay.frame = CGRect(x: area.midX - 106, y: area.midY + 35, width: 212, height: 52)
+    home.frame = CGRect(x: area.midX - 200, y: area.midY + 35, width: 192, height: 52)
+    replay.frame = CGRect(x: area.midX + 8, y: area.midY + 35, width: 192, height: 52)
+    cover.frame = bounds
     updateProjection()
   }
 
@@ -425,16 +485,16 @@ final class IslandView: SCNView {
   }
 
   @objc private func toggleMap() {
-    if complete { return }
+    if complete || leaving { return }
     pauseInput()
     overview.toggle()
     stick.isHidden = overview
     jump.isHidden = overview
     recenter.isHidden = overview
     radar.accessibilityLabel = overview ? "冒険に戻る" : "島を見渡す"
-    scene?.fogStartDistance = overview ? 105 : 23
-    scene?.fogEndDistance = overview ? 145 : 59
-    cameraNode.camera?.zFar = overview ? 175 : 90
+    scene?.fogStartDistance = overview ? 105 * max(1, CGFloat(world.extent) / 31) : 23
+    scene?.fogEndDistance = overview ? 145 * max(1, CGFloat(world.extent) / 31) : 59
+    cameraNode.camera?.zFar = overview ? 260 : 90
     updateProjection()
     if overview {
       world.showOverview()
@@ -451,15 +511,20 @@ final class IslandView: SCNView {
   }
 
   private func updateProgress() {
-    UserDefaults.standard.set(score, forKey: "islandDew")
-    scoreLabel.text = "しずく   \(score.nonzeroBitCount) / 5"
+    UserDefaults.standard.set(score, forKey: key("Dew"))
+    scoreLabel.text =
+      stage.isCourse
+      ? "しずく   \(score.nonzeroBitCount) / \(stage.drops.count)"
+      : "★  \(StarBook.total()) / \(StarBook.limit)"
     for i in world.drops.indices {
       let found = score & (1 << i) != 0
       markers[i].isHidden = found
       world.drops[i].isHidden = found
     }
-    boss.node.isHidden = score != 31
-    markers.last?.backgroundColor = score == 31 ? tint(0x3cff88) : tint(0xff6b8b)
+    guard stage.isCourse else { return }
+    boss.node.isHidden = !ready
+    world.goalStar.isHidden = !ready
+    markers.last?.backgroundColor = ready ? tint(0x3cff88) : tint(0xff6b8b)
   }
 
   private func collect() {
@@ -470,53 +535,98 @@ final class IslandView: SCNView {
         updateProgress()
         spray(.init(1, 0.83, 0.09), at: s.center.at(s.height + 1), shards: false)
         if s.candy != .wax { fx.play(1, 3) }
-        if score == 31 {
-          say("北の風車にカチコチ王が現れた！")
-        } else {
-          let next = score & 1 == 0 ? "広場のマカロン" : "地図の金色の点"
-          say("あと\(5-score.nonzeroBitCount)つ！ \(next)を目指そう")
-        }
+        let left = stage.drops.count - score.nonzeroBitCount
+        say(left == 0 ? goalHint : "あと\(left)つ！ 地図の金色の点を目指そう")
       }
     }
-    if floorID == 6 && score != 31 && CACurrentMediaTime() > tipUntil {
-      say("カチコチ王を呼び出すには、しずくがあと\(5-score.nonzeroBitCount)つ")
+    collectStars()
+    visitPaintings()
+    if stage.isCourse && floorID == stage.summit && !ready && CACurrentMediaTime() > tipUntil {
+      say("ここがゴール。しずくがあと\(stage.drops.count - score.nonzeroBitCount)つ必要だよ")
+    }
+  }
+
+  private func touches(_ star: SCNNode, over key: Int) -> Bool {
+    let s = world.surfaces[key]
+    return star.parent != nil && !star.isHidden && simd_distance(position, s.center) < 1.05
+      && y >= s.height - 0.3 && y < s.height + 1.9
+  }
+
+  private func collectStars() {
+    if let key = stage.secret, touches(world.secretStar, over: key) {
+      world.secretStar.removeFromParentNode()
+      win(.secret, "隠しスターを見つけた！")
+    }
+    if stage.goal == .star && ready && touches(world.goalStar, over: stage.summit) {
+      world.goalStar.isHidden = true
+      fx.play(1, 3)
+      finish(.victory)
+    }
+  }
+
+  private func win(_ star: StarBook.Star, _ text: String) {
+    guard StarBook.award(star, stage.id) else { return }
+    fx.play(1, 3)
+    spray(.init(1, 0.83, 0.2), at: position.at(y + 1.2), shards: false)
+    say("★ " + text, seconds: 3.5)
+    updateCombat()
+  }
+
+  private func visitPaintings() {
+    for portal in stage.paintings where simd_distance(position, portal.center) < 0.95 && y < 2.8 {
+      let target = Stage.named(portal.stage)
+      let missing = target.price - StarBook.total()
+      if missing <= 0 {
+        fx.play(1, 3)
+        travel(to: portal.stage)
+      } else {
+        // The sheet is still stiff and bounces the rider back.
+        knockback = GroundPoint(sin(portal.angle), cos(portal.angle)) * 7
+        velocity = .zero
+        fx.play(1, 2)
+        say("「\(target.name)」はスターがあと\(missing)つで開くよ")
+      }
     }
   }
 
   private func restoreRun() {
     let defaults = UserDefaults.standard
-    lives = min(3, max(0, defaults.object(forKey: "islandLives") as? Int ?? 3))
-    let defeated = defaults.integer(forKey: "islandGuards")
-    for (i, guardNode) in enemies.enumerated() {
-      guardNode.reset(remaining: defeated & (1 << i) == 0 ? .max : 0)
+    score = defaults.integer(forKey: key("Dew")) & stage.allDrops
+    lives = min(3, max(0, defaults.object(forKey: key("Lives")) as? Int ?? 3))
+    let defeated = defaults.integer(forKey: key("Guards"))
+    let king = ready ? (defaults.object(forKey: key("King")) as? Int ?? 3) : 3
+    // A finished run starts over the next time the rider jumps in.
+    let fresh = lives == 0 || king == 0
+    if fresh {
+      score = 0
+      lives = 3
     }
-    boss.reset(remaining: score == 31 ? (defaults.object(forKey: "islandKing") as? Int ?? 3) : 3)
+    for (i, guardNode) in enemies.enumerated() {
+      guardNode.reset(remaining: fresh || defeated & (1 << i) == 0 ? .max : 0)
+    }
+    boss.reset(remaining: fresh ? 3 : king)
     updateProgress()
     updateCombat()
-    if lives == 0 {
-      finish(.gameOver, restored: true)
-    } else if boss.defeated {
-      finish(.victory, restored: true)
-    }
   }
 
   private func updateCombat() {
     let defaults = UserDefaults.standard
     var mask = 0
     for (i, guardNode) in enemies.enumerated() where guardNode.defeated { mask |= 1 << i }
-    defaults.set(mask, forKey: "islandGuards")
-    defaults.set(lives, forKey: "islandLives")
-    defaults.set(boss.health, forKey: "islandKing")
+    defaults.set(mask, forKey: key("Guards"))
+    defaults.set(lives, forKey: key("Lives"))
+    defaults.set(outcome == .victory ? 0 : boss.health, forKey: key("King"))
     hearts.text = String(repeating: "♥ ", count: lives) + String(repeating: "♡ ", count: 3 - lives)
     hearts.accessibilityLabel = "残りライフ \(lives)"
-    enemyLabel.text = "やっつけた  \(mask.nonzeroBitCount) / \(enemies.count)"
+    enemyLabel.isHidden = !stage.isCourse
+    enemyLabel.text = "敵 \(mask.nonzeroBitCount)/\(enemies.count)   \(StarBook.row(stage.id))"
     bossLabel.text =
       "カチコチ王   " + String(repeating: "◆", count: boss.health)
       + String(repeating: "◇", count: 3 - boss.health)
     bossLabel.accessibilityLabel = "カチコチ王 残り\(boss.health)"
   }
 
-  private func finish(_ state: Outcome, restored: Bool = false) {
+  private func finish(_ state: Outcome) {
     outcome = state
     pauseInput()
     for control in hud { control.isHidden = true }
@@ -525,29 +635,32 @@ final class IslandView: SCNView {
     velocityY = 0
     grace = 0
     let won = state == .victory
-    if !won && !restored {
+    if !won {
       hearts.isHidden = false
       rider.tumble()
     }
+    let first = won && StarBook.award(.goal, stage.id)
     world.setWindmillRunning(won)
-    resultTitle.text = won ? "ステージクリア！" : "ゲームオーバー"
+    updateCombat()
+    for control in hud where control !== hearts || won { control.isHidden = true }
+    resultTitle.text = won ? (first ? "★ スターゲット！" : "ステージクリア！") : "ゲームオーバー"
     resultMessage.text =
       won
-      ? "風車が回り、島のやわらかさが戻った！"
-      : "しずく \(score.nonzeroBitCount) / 5　　やっつけた敵 \(enemies.filter{$0.defeated}.count) / \(enemies.count)"
-    replay.setTitle(won ? "もう一度 冒険する" : "最初からやり直す", for: .normal)
+      ? "\(stage.name)　\(StarBook.row(stage.id))　　合計 \(StarBook.total()) / \(StarBook.limit)"
+      : "しずく \(score.nonzeroBitCount) / \(stage.drops.count)　　やっつけた敵 \(enemies.filter{$0.defeated}.count) / \(enemies.count)"
+    replay.setTitle(won ? "もう一度あそぶ" : "最初からやり直す", for: .normal)
     replay.isHidden = false
     tipUntil = 0
     result.isHidden = false
     result.alpha = 0
-    let delay = restored ? 0 : (won ? 0.85 : 0.55)
+    let delay = won ? 0.85 : 0.55
     UIView.animate(withDuration: 0.4, delay: delay, options: []) {
       self.result.alpha = 1
       self.hearts.alpha = 0
     }
     if won && fighting {
       velocityY = 3.5
-      lastSurface = 6
+      lastSurface = stage.summit
       spray(.init(1, 0.76, 0.19), at: boss.position.at(boss.top), shards: false)
       spray(
         .init(1, 0.47, 0.61), at: (world.finish + GroundPoint(0, -3.22)).at(boss.base + 3.25),
@@ -584,9 +697,7 @@ final class IslandView: SCNView {
     tipUntil = 0
     checkpoint = key
     position = key == 0 ? world.spawn : world.surfaces[key].center
-    // Keep the east checkpoint off the fragile candy directly over its centre.
-    if key == 2 { position += GroundPoint(-1.52, 0) }
-    if key == 6 { position += GroundPoint(0, 5.35) }
+    position += stage.returns[key] ?? .zero
     floorID = key
     lastSurface = key
     stickyStart = nil
@@ -618,7 +729,7 @@ final class IslandView: SCNView {
   }
 
   override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-    guard !complete && !overview else { return }
+    guard !complete && !overview && !leaving else { return }
     for touch in touches {
       let point = touch.location(in: self)
       if movementTouch == nil && stick.frame.insetBy(dx: -25, dy: -24).contains(point) {
@@ -767,6 +878,7 @@ final class IslandView: SCNView {
       spray(.init(1, 0.3, 0.45), at: position.at(y + 1), shards: false)
     }
     updateCombat()
+    if count == enemies.count && count > before { win(.foes, "敵をぜんぶやっつけた！") }
   }
 
   override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { pauseInput() }
@@ -844,17 +956,21 @@ final class IslandView: SCNView {
   private func movePlayer(_ dt: Float, _ now: Double) {
     let direction = orbit.direction
     let speed: Float = held == nil && slam == nil ? 5.65 : 0
-    let acceleration: Float = floorID != nil ? 18 : 10
+    let onCake = floorID.map { world.surfaces[$0].candy == nil } ?? false
+    let acceleration: Float = floorID == nil ? 10 : onCake ? stage.grip : 18
     velocity += (direction * speed - velocity) * min(1, dt * acceleration)
     if simd_length_squared(direction) > 0.01 {
       let turn = atan2(direction.x, direction.y) - heading
       heading += atan2(sin(turn), cos(turn)) * min(1, dt * 16)
     }
     playTime += dt
+    let carried = world.advance(playTime, carrying: floorID)
+    position += .init(carried.x, carried.z)
+    y += carried.y
     grace = max(0, grace - dt)
     for enemy in enemies { enemy.patrol(playTime, player: position.at(y), dt: dt) }
     let summit = world.arena
-    let inArena = score == 31 && y >= summit.height - 0.1 && summit.contains(position, margin: 0.18)
+    let inArena = stage.goal == .king && ready && y >= summit.height - 0.1 && summit.contains(position, margin: 0.18)
     if inArena != fighting {
       fighting = inArena
       bossLabel.isHidden = !inArena
@@ -864,7 +980,7 @@ final class IslandView: SCNView {
         boss.reset(remaining: boss.health)
       }
     }
-    if fighting && boss.confront(position, dt: dt) && held == nil { fx.rush() }
+    if fighting && boss.confront(position, dt: dt * stage.fury) && held == nil { fx.rush() }
     var next = position + (velocity + knockback) * dt
     knockback *= exp(-dt * 7.5)
     // Let the soft pad cradle the player as they charge, including edge landings.
@@ -894,7 +1010,7 @@ final class IslandView: SCNView {
       support = id
     }
     let previousY = y
-    velocityY -= 22 * dt
+    velocityY -= stage.gravity * dt
     if let time = slam {
       // Hang for a moment, then drop.
       slam = time + dt
@@ -924,8 +1040,17 @@ final class IslandView: SCNView {
       floorID = nil
     }
     if y < -1.43 {
+      if stage.scalding {
+        lives -= 1
+        fx.play(2, 2)
+        updateCombat()
+        if lives == 0 {
+          finish(.gameOver)
+          return
+        }
+      }
       respawn(checkpoint)
-      say("着地した広場から、もう一度！")
+      say(stage.scalding ? "あちち！ チョコの海はハートが減るよ" : "着地した広場から、もう一度！")
     }
     shadow.isHidden = support == nil
     if let key = support {
@@ -1024,6 +1149,7 @@ final class IslandView: SCNView {
     if overview {
       let aspect = Float(bounds.width / max(1, bounds.height))
       let distance = max(60, 68 / max(aspect, 0.48))
+        * max(0.5, (world.extent + world.arena.height * 0.4) / 31)
       let target = world.mapCenter.at(3.2)
       cameraNode.simdPosition = target + simd_normalize(SIMD3<Float>(2.6, 9.3, 7.45)) * distance
       cameraNode.simdLook(at: target)
@@ -1060,7 +1186,7 @@ final class IslandView: SCNView {
     previousTime = now
     let dt = Float(elapsed)
     let previousPosition = position
-    if !complete && !overview {
+    if !complete && !overview && !leaving {
       // Bound each integration step even when the frame rate drops.
       let count = max(1, Int(ceil(elapsed * 90)))
       for _ in 0..<count {
@@ -1068,15 +1194,15 @@ final class IslandView: SCNView {
         if complete { break }
       }
       if !complete { collect() }
-    } else if outcome == .victory && fighting && floorID == nil {
+    } else if outcome == .victory && floorID == nil {
       // Finish the last bounce in front of the newly unlocked windmill.
-      velocityY -= 22 * dt
+      velocityY -= stage.gravity * dt
       y += velocityY * dt
       let turn = orbit.yaw - heading
       heading += atan2(sin(turn), cos(turn)) * min(1, dt * 10)
-      if y <= boss.base {
-        floorID = 6
-        y = boss.base
+      if y <= world.arena.height {
+        floorID = stage.summit
+        y = world.arena.height
         velocityY = 0
         landed = now
       }

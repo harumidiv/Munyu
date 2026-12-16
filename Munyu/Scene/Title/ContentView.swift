@@ -32,12 +32,20 @@ struct JumpPlan {
 struct ContentView: View {
   @AppStorage("playStairs") private var stairs = false
   @AppStorage("quiet") private var quiet = false
+  @AppStorage("stage") private var saved = ""
+  private var stage: Stage.ID { Stage.ID(rawValue: saved) ?? StarBook.opening() }
 
   var body: some View {
     if stairs {
       StairGame { stairs = false }.statusBarHidden()
     } else {
-      Adventure(quiet: $quiet) { stairs = true }
+      Adventure(stage: stage, quiet: $quiet) {
+        saved = $0.rawValue
+      } stairs: {
+        stairs = true
+      }
+      // Every course builds its own world.
+      .id(stage)
         .ignoresSafeArea()
         .statusBarHidden()
     }

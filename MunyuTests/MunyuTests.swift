@@ -54,23 +54,28 @@ final class SweetFoeTests: XCTestCase {
     private let step: Float = 1.0 / 90
 
     func testFoesStayOnOpenGround() {
-        let world = CandyIsland()
-        for (i, spot) in CandyIsland.foes.enumerated() {
-            let floor = world.surfaces[spot.surface]
-            let foe = spot.spawn(height: floor.height, phase: Float(i) * 1.8)
-            guard case .sweet(let kind, _) = spot.kind, kind != .ghost else { continue }
-            // Tempt it from every side for half a minute.
-            for frame in 0..<2700 {
-                let a = Float(frame) * 0.004
-                let bait = spot.center + GroundPoint(sin(a), cos(a)) * 2.5
-                foe.patrol(Float(frame) * step, player: bait.at(floor.height), dt: step)
-                XCTAssertTrue(floor.contains(foe.position, margin: -0.5), "foe \(i)")
-                for solid in world.solids {
-                    XCTAssertGreaterThan(simd_distance(solid.center, foe.position), solid.radius + 0.3, "foe \(i)")
+        for stage in Stage.ID.allCases.map(Stage.named) {
+            let world = CandyIsland(stage)
+            for (i, spot) in stage.foes.enumerated() {
+                let floor = world.surfaces[spot.surface]
+                let foe = spot.spawn(height: floor.height, phase: Float(i) * 1.8)
+                if case .sweet(.ghost, _) = spot.kind { continue }
+                let name = "\(stage.id) foe \(i)"
+                var bad = Set<String>()
+                // Tempt it from every side for half a minute.
+                for frame in 0..<2700 {
+                    let a = Float(frame) * 0.004
+                    let bait = spot.center + GroundPoint(sin(a), cos(a)) * 2.5
+                    foe.patrol(Float(frame) * step, player: bait.at(floor.height), dt: step)
+                    if !floor.contains(foe.position, margin: -0.5) { bad.insert("edge") }
+                    for solid in world.solids where simd_distance(solid.center, foe.position) < solid.radius + 0.3 {
+                        bad.insert("tree \(solid.center)")
+                    }
+                    for pad in world.surfaces where pad.candy != nil && simd_distance(pad.center, foe.position) < pad.radius + 0.4 {
+                        bad.insert("pad \(pad.center)")
+                    }
                 }
-                for pad in world.surfaces where pad.candy != nil {
-                    XCTAssertGreaterThan(simd_distance(pad.center, foe.position), pad.radius + 0.4, "foe \(i)")
-                }
+                XCTAssertEqual(bad, [], name)
             }
         }
     }
@@ -108,5 +113,90 @@ final class SweetFoeTests: XCTestCase {
             foe.patrol(0, player: .zero, dt: step)
             XCTAssertGreaterThan(foe.base, 3)
         }
+    }
+}
+
+final class StageTests: XCTestCase {
+    /// How far a rider gets by the time a jump comes down on a surface `rise` higher.
+    private func range(from s: IslandSurface, rise: Float, gravity: Float) -> Float {
+        let v: Float = s.candy == nil ? 10.6 : 13.05
+        let d = v * v - 2 * gravity * (rise + 0.15)
+        guard d > 0 else { return -1 }
+        // The stick needs about a tenth of a second to take effect.
+        return 5.65 * ((v + sqrt(d)) / gravity - 0.1) * 0.85
+    }
+
+    private func gap(_ a: IslandSurface, _ b: IslandSurface) -> Float {
+        // The bridge is narrow, so its half width stands in for a radius.
+        simd_distance(a.center, b.center) - a.radius - b.radius
+    }
+
+    func testEveryPlaceCanBeReached() {
+        for stage in Stage.ID.allCases.map(Stage.named) {
+            var reached: Set<Int> = [0]
+            var queue = [0]
+            while let i = queue.popLast() {
+                let a = stage.surfaces[i]
+                for (j, b) in stage.surfaces.enumerated() where !reached.contains(j) {
+                    // Movers pass through their resting place, so waiting makes it reachable.
+                    if gap(a, b) <= range(from: a, rise: b.height - a.height, gravity: stage.gravity) {
+                        reached.insert(j)
+                        queue.append(j)
+                    }
+                }
+            }
+            let needed = stage.drops + [stage.summit] + [stage.secret].compactMap { $0 }
+            XCTAssertEqual(needed.filter { !reached.contains($0) }, [], "\(stage.id)")
+            XCTAssertEqual(stage.surfaces.indices.filter { !reached.contains($0) }, [], "\(stage.id)")
+        }
+    }
+
+    func testLayoutsAreConsistent() {
+        for stage in Stage.ID.allCases.map(Stage.named) {
+            XCTAssertTrue(stage.surfaces[0].contains(stage.spawn, margin: -0.6), "\(stage.id)")
+            for t in stage.trees {
+                XCTAssertTrue(stage.surfaces[t.surface].contains(.init(t.x, t.z), margin: -0.5), "\(stage.id) tree \(t.x) \(t.z)")
+            }
+            for key in stage.movers.keys { XCTAssertNotNil(stage.surfaces[key].candy) }
+            // Nothing solid may stand where the rider comes back or a star waits.
+            for (i, s) in stage.surfaces.enumerated() where s.candy == nil && !s.bridge {
+                let p = i == 0 ? stage.spawn : s.center + (stage.returns[i] ?? .zero)
+                for t in stage.trees { XCTAssertGreaterThan(simd_distance(p, .init(t.x, t.z)), 1.1, "\(stage.id) \(i)") }
+            }
+        }
+    }
+
+    func testEnoughStarsForEveryPainting() {
+        let shown = Stage.hub.paintings.map(\.stage)
+        XCTAssertEqual(Set(shown), Set(Stage.courses.map(\.id)))
+        var available = 0
+        for course in Stage.courses.sorted(by: { $0.price < $1.price }) {
+            XCTAssertLessThanOrEqual(course.price, available)
+            available += 3
+        }
+    }
+
+    func testStarsAreCountedOnce() {
+        let store = UserDefaults(suiteName: "StageTests")!
+        store.removePersistentDomain(forName: "StageTests")
+        XCTAssertEqual(StarBook.opening(in: store), .hub)
+        XCTAssertTrue(StarBook.award(.foes, .ice, in: store))
+        XCTAssertFalse(StarBook.award(.foes, .ice, in: store))
+        XCTAssertTrue(StarBook.award(.goal, .island, in: store))
+        XCTAssertEqual(StarBook.total(in: store), 2)
+        XCTAssertEqual(StarBook.row(.ice, in: store), "☆★☆")
+        store.removePersistentDomain(forName: "StageTests")
+    }
+
+    func testOldRunsCarryOver() {
+        let store = UserDefaults(suiteName: "StageTests")!
+        store.removePersistentDomain(forName: "StageTests")
+        store.set(3, forKey: "islandDew")
+        store.set(3, forKey: "islandKing")
+        XCTAssertEqual(StarBook.opening(in: store), .island)
+        store.set(0, forKey: "islandKing")
+        XCTAssertEqual(StarBook.opening(in: store), .hub)
+        XCTAssertTrue(StarBook.has(.goal, .island, in: store))
+        store.removePersistentDomain(forName: "StageTests")
     }
 }

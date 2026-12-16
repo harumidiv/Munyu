@@ -55,31 +55,6 @@ struct FoeSpot {
   }
 }
 
-extension CandyIsland {
-  // The order is the bit order of the saved progress. Only append to it.
-  static let foes: [FoeSpot] = [
-    .init(surface: 0, center: .init(0, 8.01), kind: .iron(.init(1.54, 0))),
-    .init(surface: 1, center: .init(-9.9, 3.7), kind: .sweet(.mochi, roam: 1.1)),
-    .init(surface: 2, center: .init(9.2, 7.6), kind: .sweet(.konpeito, roam: 0.5)),
-    .init(surface: 4, center: .init(-7.56, -3.35), kind: .iron(.init(0.3, 1.28))),
-    .init(surface: 5, center: .init(8.2, -3.6), kind: .sweet(.mochi, roam: 1.2)),
-    .init(surface: 3, center: .init(0, 1.29), kind: .iron(.init(1.56, 0))),
-    .init(surface: 16, center: .init(-20.3, 5.2), kind: .sweet(.konpeito, roam: 0.7)),
-    .init(surface: 17, center: .init(20.14, 6.24), kind: .iron(.init(-0.28, 1.87))),
-    .init(surface: 18, center: .init(-19.3, -7.4), kind: .sweet(.mochi, roam: 1.3)),
-    .init(surface: 19, center: .init(19.2, -7.2), kind: .sweet(.konpeito, roam: 0.8)),
-    .init(surface: 20, center: .init(0, -10.77), kind: .iron(.init(1.96, 0))),
-    .init(surface: 0, center: .init(-4.9, 5.8), kind: .sweet(.mochi, roam: 1.2)),
-    .init(surface: 0, center: .init(3.2, 9.6), kind: .sweet(.konpeito, roam: 0.6)),
-    .init(surface: 17, center: .init(22.4, 7.4), kind: .sweet(.mochi, roam: 1)),
-    // Candyfloss ghosts circle the stepping stones between the islands.
-    .init(surface: 21, center: .init(-15.05, 5.92), kind: .sweet(.ghost, roam: 1.7)),
-    .init(surface: 22, center: .init(15.57, 5.47), kind: .sweet(.ghost, roam: 1.7)),
-    .init(surface: 15, center: .init(0, -5.41), kind: .sweet(.ghost, roam: 1.8)),
-    .init(surface: 30, center: .init(0, -17.18), kind: .sweet(.ghost, roam: 1.8)),
-  ]
-}
-
 // The soft residents. A mochi hops after the rider and shrinks when squashed,
 // a konpeito draws its spikes in and out, and a ghost drifts over the gaps.
 final class SweetFoe: IslandFoe {
