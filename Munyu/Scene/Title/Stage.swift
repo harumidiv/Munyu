@@ -83,8 +83,8 @@ struct Stage {
   var summit = 0
   /// The surface that holds the hidden star.
   var secret: Int?
-  /// Where to come back to when the centre of a checkpoint is occupied.
-  var returns = [Int: GroundPoint]()
+  /// Biscuit trails laid on the ground, which lead the way across wide land.
+  var paths = [[GroundPoint]]()
   var gravity: Float = 22
   /// Shown on landing on a surface.
   var lessons = [Int: String]()
@@ -187,177 +187,317 @@ extension Stage {
     towers: [5, 6])
 }
 
+/// Lays out wide land. Steps of up to 0.6 can simply be walked, so stacked
+/// layers make hills and rows of small ones make winding roads.
+private struct Land {
+  private(set) var surfaces = [IslandSurface]()
+  private(set) var trees = [Tree]()
+  private(set) var foes = [FoeSpot]()
+  static let step: Float = 0.55
+
+  @discardableResult
+  mutating func cake(_ x: Float, _ z: Float, _ radius: Float, _ height: Float, plain: Bool = false)
+    -> Int
+  {
+    surfaces.append(.init(center: .init(x, z), radius: radius, height: height, plain: plain))
+    return surfaces.count - 1
+  }
+
+  @discardableResult
+  mutating func pad(_ x: Float, _ z: Float, _ height: Float, _ candy: Footing, _ radius: Float = 1.3)
+    -> Int
+  {
+    surfaces.append(.init(center: .init(x, z), radius: radius, height: height, candy: candy))
+    return surfaces.count - 1
+  }
+
+  mutating func bridge(_ x: Float, _ z: Float, _ height: Float) {
+    surfaces.append(.init(center: .init(x, z), radius: 2.05, height: height, bridge: true))
+  }
+
+  /// Layers that can be walked up from any side. Returns the top one.
+  @discardableResult
+  mutating func hill(_ x: Float, _ z: Float, _ radii: [Float], on base: Float) -> Int {
+    for (i, radius) in radii.enumerated() {
+      cake(x, z, radius, base + Float(i + 1) * Self.step, plain: i < radii.count - 1)
+    }
+    return surfaces.count - 1
+  }
+
+  /// A road up the side of a round cliff. Angles are in degrees from +Z.
+  mutating func road(
+    around cliff: Int, from start: Float, to end: Float, rising base: Float, width: Float = 2.4
+  ) {
+    let c = surfaces[cliff]
+    let count = Int(ceil((c.height - base) / Self.step)) - 1
+    for i in 0..<count {
+      let a = (start + (end - start) * Float(i) / Float(max(1, count - 1))) * .pi / 180
+      let p = c.center + GroundPoint(sin(a), cos(a)) * (c.radius + width * 0.25)
+      let height = base + (c.height - base) * Float(i + 1) / Float(count + 1)
+      cake(p.x, p.y, width, height, plain: true)
+    }
+  }
+
+  /// Evenly spaced stepping stones from the rim of one cake to another.
+  @discardableResult
+  mutating func stones(_ a: Int, _ b: Int, _ candies: [Footing]) -> [Int] {
+    let from = surfaces[a], to = surfaces[b]
+    let line = to.center - from.center
+    let length = simd_length(line), dir = line / length
+    let space = length - from.radius - to.radius
+    return candies.enumerated().map { i, candy in
+      let t = Float(i + 1) / Float(candies.count + 1)
+      let p = from.center + dir * (from.radius + space * t)
+      return pad(p.x, p.y, from.height + (to.height - from.height) * t + 0.3, candy)
+    }
+  }
+
+  private func top(_ p: GroundPoint) -> Int {
+    surfaces.indices.filter { surfaces[$0].contains(p) && surfaces[$0].candy == nil }
+      .max { surfaces[$0].height < surfaces[$1].height } ?? 0
+  }
+
+  mutating func tree(_ color: Int, _ spots: [(Float, Float)]) {
+    for (x, z) in spots { trees.append(.init(x, z, on: top(.init(x, z)), color)) }
+  }
+
+  mutating func foe(_ kind: SweetFoe.Kind, _ x: Float, _ z: Float, _ roam: Float) {
+    let p = GroundPoint(x, z)
+    foes.append(.init(surface: top(p), center: p, kind: .sweet(kind, roam: roam)))
+  }
+  mutating func iron(_ x: Float, _ z: Float, _ path: GroundPoint) {
+    let p = GroundPoint(x, z)
+    foes.append(.init(surface: top(p), center: p, kind: .iron(path)))
+  }
+  mutating func ghost(over stone: Int) {
+    foes.append(
+      .init(surface: stone, center: surfaces[stone].center, kind: .sweet(.ghost, roam: 1.8)))
+  }
+}
+
 // MARK: Course 1, the windmill island
 
 extension Stage {
   static let island: Stage = {
-    var trees = [Tree]()
-    for side: Float in [-1, 1] {
-      trees += [
-        .init(side * 4.2, 8.35, on: 0, 0x64ba62), .init(side * 2.76, 3.62, on: 0, 0x62bc75),
-        .init(side * 4.86, -29.65, on: 6, 0xff909c), .init(side * 2.6, -13.83, on: 20, 0xffaec1),
-      ]
-    }
-    trees += [
-      .init(-11.15, 6.2, on: 1, 0xffbf58), .init(-10.9, -3.3, on: 4, 0x7bcb60),
-      .init(-8.14, -5.95, on: 4, 0xff879e), .init(11.8, 5.34, on: 2, 0x66c9a4),
-      .init(10.9, -4.97, on: 5, 0x52bcae),
-    ]
-    let orchards: [(Int, Float, Float, Float, Int)] = [
-      (16, -21.6, 6.3, -1, 0xffb248), (17, 22, 6.2, 1, 0x83d9f1),
-      (18, -19.5, -8.25, -1, 0xff849d), (19, 19.5, -8.25, 1, 0xba94ef),
-    ]
-    for (i, x, z, side, color) in orchards {
-      for (dx, dz): (Float, Float) in [(3.12, 0.72), (1.9, -2.5), (-1.78, 2.75)] {
-        trees.append(.init(x + side * dx, z + dz, on: i, color))
-      }
-    }
+    var land = Land()
+    // Three meadows joined into one field, and the foot of the mountain.
+    let meadow = land.cake(0, 0, 26, 0)
+    let west = land.cake(-30, -8, 15, 0.5)
+    let east = land.cake(31, -4, 14, 0.45)
+    let foot = land.cake(0, -40, 22, 0.55)
+    // The mountain: a road winds up three cliffs to the windmill.
+    let low = land.cake(0, -44, 15, 3.6)
+    let high = land.cake(0, -45, 10.5, 7.2)
+    let summit = land.cake(0, -46, 7.15, 10.8)
+    land.road(around: low, from: 12, to: 40, rising: 0.55)
+    land.road(around: high, from: 70, to: 125, rising: 3.6)
+    land.road(around: summit, from: 200, to: 275, rising: 7.2, width: 2)
+    // Soft shortcuts for those who would rather bounce.
+    land.pad(-5.9, -27.6, 1.1, .pudding, 1.25)
+    land.pad(-8.4, -35, 4.2, .jelly(0x3cc5ff), 1.2)
+    land.pad(4.5, -38.2, 7.8, .foam, 1.1)
+    // Around the field.
+    let first = land.pad(0, 9, 0.58, .macaron(0xff83a6), 1.5)
+    land.hill(13, 5, [6.5, 4.6, 2.8], on: 0)
+    land.cake(-13, 8, 4, 1.9)
+    land.pad(-8, 9.5, 0.56, .jelly(0xff9960))
+    let windy = land.hill(-34, -12, [8.4, 6, 3.6], on: 0.5)
+    land.cake(37, 1, 3.6, 2.3)
+    land.pad(33, 3.4, 1, .slime(0x61e6a2))
+    let cove = land.cake(-53.5, -8, 4.8, 0.5)
+    land.bridge(-46.85, -8, 0.52)
+    // A tower of cake off the mountain, an orchard, and an island far out.
+    let tower = land.cake(-30, -41, 7, 5)
+    let gap = land.stones(low, tower, [.foam, .jelly(0x3cc5ff)])
+    let orchard = land.cake(28, -34, 9, 2.2)
+    land.stones(east, orchard, [.pudding])
+    let prize = land.pad(29, -35, 2.8, .macaron(0xac85ee), 1.4)
+    let far = land.cake(56, -22, 5.5, 2.6)
+    let strait = land.stones(east, far, [.jelly(0x3cc5ff), .wax])
+    let step = land.pad(6, -65.2, 1.6, .foam)
+    let secret = land.pad(9.7, -68.7, 3.6, .macaron(0xffd24f), 1.5)
+
+    // The order is the bit order of the saved progress. Only append to it.
+    land.iron(0, 15.5, .init(2.6, 0))
+    land.foe(.mochi, -24.5, -0.5, 2.4)
+    land.foe(.konpeito, 24, 1.5, 1.2)
+    land.iron(-25, -14, .init(0.6, 2.4))
+    land.foe(.mochi, 29, -9, 2.4)
+    land.iron(-13, 8, .init(1.7, 0))
+    land.foe(.konpeito, -29.5, -41, 1.8)
+    land.iron(37, 1, .init(0, 1.5))
+    land.foe(.mochi, -53.8, -8, 2)
+    land.foe(.konpeito, 25, -31, 1)
+    land.iron(4, -31.5, .init(1.8, 0))
+    land.foe(.mochi, -6, 1, 2.8)
+    land.foe(.konpeito, 8, -10, 1.4)
+    land.foe(.mochi, 57, -22.6, 2)
+    land.ghost(over: strait[0])
+    land.ghost(over: gap[0])
+    land.ghost(over: gap[1])
+    land.ghost(over: step)
+    land.foe(.mochi, 8.5, 17, 2)
+    land.foe(.mochi, -14, -17, 2.8)
+    land.foe(.konpeito, 10, -25, 1.2)
+    land.iron(-33, 1.5, .init(2.4, 0))
+    land.foe(.mochi, 32, -30, 1.4)
+    land.foe(.mochi, -12, -42, 1)
+
+    land.tree(0x64ba62, [(6, 22), (-6, 22), (15, 15), (-17, 15), (-4, -14), (19, -12), (-20, 9)])
+    land.tree(0xff909c, [(-39, 0), (-24, -19), (-41, -17), (-36, 4), (-4.86, -50.25), (4.86, -50.25)])
+    land.tree(0xffb248, [(38, -10), (27, 6), (42, -2), (24, -14)])
+    land.tree(0xba94ef, [(33, -38), (22.5, -37), (28, -27.5), (34.5, -32), (25, -40)])
+    land.tree(0x83d9f1, [(-33, -45.5), (-34.5, -38.5), (-55.5, -11), (59, -19.5), (53, -19.5)])
+    land.tree(0x66c9a4, [(-15, -30), (17, -33), (-17.5, -50), (-9.5, -53), (11.8, -52.2), (1.5, -22)])
+    _ = (meadow, west, foot, cove)
     return Stage(
       id: .island, name: "しずくの島", intro: "カチコチ王が風車を止めた！ 金のしずくを5つ集めよう",
-      spawn: .init(0, 11.45), surfaces: islandSurfaces, drops: [8, 16, 18, 17, 19],
-      foes: islandFoes, trees: trees, goal: .king, summit: 6, secret: 36,
-      returns: [2: .init(-1.52, 0), 6: .init(0, 5.35)])
+      spawn: .init(0, 21.5), surfaces: land.surfaces, drops: [first, windy, prize, far, tower],
+      foes: land.foes, trees: land.trees, goal: .king, summit: summit, secret: secret,
+      paths: [
+        [.init(0, 19), .init(0, 12)], [.init(0, 5), .init(0, -8), .init(2, -24)],
+        [.init(-4, -4), .init(-19, -4.5), .init(-27, -7)], [.init(5, -4), .init(18, -3), .init(27, -4)],
+        [.init(31, -11), .init(30, -17)], [.init(40, -8), .init(43, -10.5)],
+        [.init(-38, -7), .init(-44, -8)],
+      ])
   }()
-
-  private static let islandSurfaces: [IslandSurface] = [
-    .init(center: .init(0, 6.6), radius: 7.1, height: 0),
-    .init(center: .init(-8.9, 5.35), radius: 4.12, height: 0.12),
-    .init(center: .init(9.9, 5.4), radius: 4.12, height: 0.26),
-    .init(center: .init(0, 0), radius: 3.35, height: 1.85),
-    .init(center: .init(-8.8, -4.2), radius: 3.97, height: 2.25),
-    .init(center: .init(9.2, -4.2), radius: 3.97, height: 1.84),
-    .init(center: .init(0, -25.4), radius: 7.15, height: 7.06),
-    .init(center: .init(6.15, 5.4), radius: 2.05, height: 0.28, bridge: true),
-    .init(center: .init(0, 5.85), radius: 1.46, height: 0.58, candy: .macaron(0xff83a6)),
-    .init(center: .init(-8.8, 1), radius: 1.13, height: 0.84, candy: .pudding),
-    .init(center: .init(9.75, 4.65), radius: 1.25, height: 0.86, candy: .wax),
-    .init(center: .init(9.55, 0.85), radius: 1.29, height: 0.98, candy: .foam),
-    .init(center: .init(-4.38, -1.85), radius: 1.22, height: 2.48, candy: .slime(0x61e6a2)),
-    .init(center: .init(4.62, -1.75), radius: 1.17, height: 2.35, candy: .jelly(0x3cc5ff)),
-    .init(center: .init(0, -2.03), radius: 1.14, height: 2.48, candy: .jelly(0xff9960)),
-    .init(center: .init(0, -5.41), radius: 1.46, height: 3.76, candy: .macaron(0xac85ee)),
-    // Four orchards at the far ends of two loops, then the last rest stop.
-    .init(center: .init(-21.6, 6.3), radius: 4.7, height: 1.55),
-    .init(center: .init(22, 6.2), radius: 4.7, height: 1.67),
-    .init(center: .init(-19.5, -8.25), radius: 4.88, height: 3.75),
-    .init(center: .init(19.5, -8.25), radius: 4.88, height: 3.65),
-    .init(center: .init(0, -12.4), radius: 4.02, height: 4.88),
-    // Toasted custard on the west route, soda and mint on the east.
-    .init(center: .init(-15.05, 5.92), radius: 1.24, height: 0.86, candy: .pudding),
-    .init(center: .init(15.57, 5.47), radius: 1.20, height: 1.02, candy: .jelly(0x3cc5ff)),
-    .init(center: .init(-22.55, -0.15), radius: 1.44, height: 2.36, candy: .macaron(0xff83a6)),
-    .init(center: .init(-21.63, -3.05), radius: 1.20, height: 3.02, candy: .slime(0x61e6a2)),
-    .init(center: .init(22.06, -0.14), radius: 1.25, height: 2.41, candy: .foam),
-    .init(center: .init(21.55, -3.11), radius: 1.23, height: 3.03, candy: .jelly(0x3cc5ff)),
-    .init(center: .init(-13.85, -6.29), radius: 1.22, height: 3.02, candy: .wax),
-    .init(center: .init(14.15, -6.17), radius: 1.20, height: 2.8, candy: .pudding),
-    .init(center: .init(0, -7.91), radius: 1.16, height: 4.29, candy: .jelly(0x3cc5ff)),
-    .init(center: .init(0, -17.18), radius: 1.27, height: 5.53, candy: .pudding),
-    // Sloping shortcuts from both inner orchards to the windmill path.
-    .init(center: .init(-6.8, -9.45), radius: 1.2, height: 3.35, candy: .jelly(0xff9960)),
-    .init(center: .init(-4.56, -11.8), radius: 1.25, height: 4.1, candy: .foam),
-    .init(center: .init(7.31, -9.44), radius: 1.26, height: 2.97, candy: .slime(0x61e6a2)),
-    .init(center: .init(4.72, -11.5), radius: 1.22, height: 3.93, candy: .wax),
-    // A lone macaron behind the windmill path, for those who look back.
-    .init(center: .init(9.2, -14.1), radius: 1.2, height: 5, candy: .foam),
-    .init(center: .init(13.6, -17.2), radius: 1.5, height: 6.6, candy: .macaron(0xffd24f)),
-  ]
-
-  // The order is the bit order of the saved progress. Only append to it.
-  private static let islandFoes: [FoeSpot] = [
-    .init(surface: 0, center: .init(0, 8.01), kind: .iron(.init(1.54, 0))),
-    .init(surface: 1, center: .init(-9.9, 3.7), kind: .sweet(.mochi, roam: 1.1)),
-    .init(surface: 2, center: .init(9.2, 7.6), kind: .sweet(.konpeito, roam: 0.5)),
-    .init(surface: 4, center: .init(-7.56, -3.35), kind: .iron(.init(0.3, 1.28))),
-    .init(surface: 5, center: .init(8.2, -3.6), kind: .sweet(.mochi, roam: 1.2)),
-    .init(surface: 3, center: .init(0, 1.29), kind: .iron(.init(1.56, 0))),
-    .init(surface: 16, center: .init(-20.3, 5.2), kind: .sweet(.konpeito, roam: 0.7)),
-    .init(surface: 17, center: .init(20.14, 6.24), kind: .iron(.init(-0.28, 1.87))),
-    .init(surface: 18, center: .init(-19.3, -7.4), kind: .sweet(.mochi, roam: 1.3)),
-    .init(surface: 19, center: .init(19.2, -7.2), kind: .sweet(.konpeito, roam: 0.8)),
-    .init(surface: 20, center: .init(0, -10.77), kind: .iron(.init(1.96, 0))),
-    .init(surface: 0, center: .init(-4.9, 5.8), kind: .sweet(.mochi, roam: 1.2)),
-    .init(surface: 0, center: .init(3.2, 9.6), kind: .sweet(.konpeito, roam: 0.6)),
-    .init(surface: 17, center: .init(22.4, 7.4), kind: .sweet(.mochi, roam: 1)),
-    // Candyfloss ghosts circle the stepping stones between the islands.
-    .init(surface: 21, center: .init(-15.05, 5.92), kind: .sweet(.ghost, roam: 1.7)),
-    .init(surface: 22, center: .init(15.57, 5.47), kind: .sweet(.ghost, roam: 1.7)),
-    .init(surface: 15, center: .init(0, -5.41), kind: .sweet(.ghost, roam: 1.8)),
-    .init(surface: 30, center: .init(0, -17.18), kind: .sweet(.ghost, roam: 1.8)),
-  ]
 }
 
 // MARK: Course 2, everything moves
 
 extension Stage {
-  static let jelly = Stage(
-    id: .jelly, name: "ぷるぷるゼリー渓谷", intro: "動くゼリーに飛び乗って、谷のてっぺんを目指そう！",
-    price: 1,
-    theme: Theme(
-      sea: 0xb79bf2, foam: 0xe6d6ff, sky: 0xffc9e3, haze: 0xffe2ee, hills: [0xc9a2ee, 0xf3a6cf],
-      cakes: [0xd78fb0, 0xc58bd0, 0xe8a5b7], icing: [0x8fe3d0, 0xb9a5ff, 0x7fd4ff, 0xffa9cf],
-      sun: 0xfff0e6),
-    spawn: .init(0, 11.5),
-    surfaces: [
-      .init(center: .init(0, 8), radius: 6, height: 0),
-      .init(center: .init(-12, 4), radius: 4, height: 1),
-      .init(center: .init(12, 3), radius: 4, height: 1.2),
-      .init(center: .init(0, -1.2), radius: 1.35, height: 0.9, candy: .jelly(0x3cc5ff)),
-      .init(center: .init(0, -8), radius: 4.3, height: 2.2),
-      .init(center: .init(-12, -3), radius: 1.35, height: 2.2, candy: .jelly(0xff9960)),
-      .init(center: .init(-12.5, -10.5), radius: 3.8, height: 4.6),
-      .init(center: .init(12, -3.5), radius: 1.35, height: 2.2, candy: .jelly(0xd27bff)),
-      .init(center: .init(13, -11), radius: 3.8, height: 4),
-      .init(center: .init(6.3, -13.3), radius: 1.25, height: 4.6, candy: .slime(0x61e6a2)),
-      .init(center: .init(-6.2, -13.4), radius: 1.25, height: 5, candy: .pudding),
-      .init(center: .init(0, -18.5), radius: 4.6, height: 6),
-      .init(center: .init(-19.5, -8.5), radius: 1.3, height: 6.2, candy: .foam),
-      .init(center: .init(-23, -4.2), radius: 1.5, height: 8, candy: .macaron(0xffd24f)),
-    ],
-    movers: [
-      3: .init(sway: .init(2.2, 0, 0), period: 5.5), 5: .init(sway: .init(0, 1.1, 0), period: 5),
-      7: .init(sway: .init(1.7, 0, 0), period: 4.6), 10: .init(sway: .init(0, 0.5, 0.5), period: 4),
-    ],
-    drops: [1, 2, 4, 6, 8],
-    foes: [
-      .init(surface: 0, center: .init(-2.4, 7), kind: .sweet(.mochi, roam: 1.3)),
-      .init(surface: 1, center: .init(-12.8, 5.2), kind: .sweet(.mochi, roam: 1.1)),
-      .init(surface: 2, center: .init(12.8, 4.3), kind: .sweet(.konpeito, roam: 0.7)),
-      .init(surface: 4, center: .init(1.2, -9.4), kind: .sweet(.mochi, roam: 1.3)),
-      .init(surface: 6, center: .init(-13.4, -11.8), kind: .sweet(.konpeito, roam: 0.6)),
-      .init(surface: 8, center: .init(13.8, -12.2), kind: .sweet(.mochi, roam: 1.1)),
-      .init(surface: 9, center: .init(6.3, -13.3), kind: .sweet(.ghost, roam: 1.8)),
-      .init(surface: 11, center: .init(0, -16.6), kind: .iron(.init(2, 0))),
-    ],
-    trees: [
-      .init(4.1, 8.8, on: 0, 0xba94ef), .init(-4.5, 9.6, on: 0, 0x83d9f1),
-      .init(-14.9, 3, on: 1, 0xff909c), .init(14.8, 2, on: 2, 0x83d9f1),
-      .init(-2.9, -9.4, on: 4, 0xffaec1), .init(15.6, -9.6, on: 8, 0xba94ef),
-      .init(-2.8, -20.8, on: 11, 0xff849d), .init(2.8, -20.8, on: 11, 0xff849d),
-    ],
-    goal: .star, summit: 11, secret: 13)
+  static let jelly: Stage = {
+    var land = Land()
+    land.cake(0, 20, 16, 0)
+    let west = land.cake(-32, 8, 13, 1)
+    let east = land.cake(32, 6, 13, 1.2)
+    let middle = land.cake(0, -16, 12, 2.2)
+    let northWest = land.cake(-34, -27, 12, 4.6)
+    let northEast = land.cake(34, -29, 12, 4.2)
+    let north = land.cake(0, -48, 14, 6)
+    // Every gap in the valley has something that moves.
+    let a = land.stones(0, west, [.jelly(0x3cc5ff)])
+    let b = land.stones(0, east, [.jelly(0xd27bff)])
+    let c = land.stones(0, middle, [.jelly(0x3cc5ff), .jelly(0xff9960)])
+    let d = land.stones(west, northWest, [.jelly(0xff9960), .foam])
+    let e = land.stones(east, northEast, [.jelly(0xd27bff), .foam])
+    let f = land.stones(northWest, north, [.pudding, .jelly(0x3cc5ff), .pudding])
+    let g = land.stones(northEast, north, [.slime(0x61e6a2), .jelly(0x3cc5ff), .slime(0x61e6a2)])
+    // Something to climb on every side.
+    land.hill(-7, 17, [4.8, 3], on: 0)
+    land.cake(8, 22, 3.4, 2)
+    land.pad(4.4, 24.4, 0.6, .pudding)
+    let westTop = land.hill(-34, 6, [7, 5, 3], on: 1)
+    let eastTop = land.cake(35, 4, 4.4, 3.3)
+    land.pad(30.2, 7, 1.8, .jelly(0xd27bff))
+    let middleTop = land.hill(0, -18, [6, 4.2, 2.6], on: 2.2)
+    let westPeak = land.cake(-37, -30, 4.6, 7.2)
+    land.pad(-32, -26.2, 5.2, .pudding)
+    let eastPeak = land.hill(36, -31, [6.5, 4.6, 2.8], on: 4.2)
+    let summit = land.hill(0, -50, [9, 7.2, 5.4], on: 6)
+    let step = land.pad(-48.6, -29, 6.2, .foam)
+    let secret = land.pad(-52.8, -26.1, 8.2, .macaron(0xffd24f), 1.5)
+
+    land.foe(.mochi, 3, 15, 2.6)
+    land.foe(.mochi, -26, 12, 2.4)
+    land.foe(.konpeito, 26, 2, 1.2)
+    land.foe(.mochi, 7, -12, 2)
+    land.foe(.konpeito, -29, -33, 1.2)
+    land.foe(.mochi, 28, -25, 2.2)
+    land.ghost(over: g[1])
+    land.iron(0, -38, .init(3, 0))
+    land.foe(.konpeito, -7, 28, 1.3)
+    land.foe(.mochi, 38, 12, 2)
+    land.foe(.konpeito, -8, -21, 0.8)
+    land.ghost(over: f[1])
+    land.foe(.mochi, -11, -53, 0.9)
+    land.foe(.mochi, 10.5, -53, 1.2)
+    land.ghost(over: step)
+
+    land.tree(0xba94ef, [(11, 29), (-12, 25), (-40, 14), (40, -3), (42, -24), (-9, -42.5)])
+    land.tree(0x83d9f1, [(-4, 33), (12, 12), (-24, 3), (24, 11), (29, -37), (9, -42.5)])
+    land.tree(0xff909c, [(-38, -1), (-8, -10), (9, -20), (-27, -21), (-41, -22), (12, -47)])
+    land.tree(0xffaec1, [(6, 8), (-13, 14), (-30, 17), (33, 16), (-34, -37), (-12, -47)])
+    return Stage(
+      id: .jelly, name: "ぷるぷるゼリー渓谷", intro: "動くゼリーに飛び乗って、谷のてっぺんを目指そう！",
+      price: 1,
+      theme: Theme(
+        sea: 0xb79bf2, foam: 0xe6d6ff, sky: 0xffc9e3, haze: 0xffe2ee, hills: [0xc9a2ee, 0xf3a6cf],
+        cakes: [0xd78fb0, 0xc58bd0, 0xe8a5b7], icing: [0x8fe3d0, 0xb9a5ff, 0x7fd4ff, 0xffa9cf],
+        sun: 0xfff0e6),
+      spawn: .init(0, 31), surfaces: land.surfaces,
+      movers: [
+        a[0]: .init(sway: .init(0, 0.8, 0), period: 5), b[0]: .init(sway: .init(0, 0, 2), period: 5),
+        c[0]: .init(sway: .init(2.2, 0, 0), period: 5.5),
+        c[1]: .init(sway: .init(-2.2, 0, 0), period: 5.5),
+        d[0]: .init(sway: .init(0, 0.9, 0), period: 5), e[0]: .init(sway: .init(1.8, 0, 0), period: 4.6),
+        f[1]: .init(sway: .init(0, 1, 0), period: 4.6), g[1]: .init(sway: .init(1, 0, 1.6), period: 5),
+      ],
+      drops: [westTop, eastTop, middleTop, westPeak, eastPeak],
+      foes: land.foes, trees: land.trees, goal: .star, summit: summit, secret: secret,
+      paths: [
+        [.init(0, 28), .init(0, 7)], [.init(-3, 21), .init(-14, 14.5)], [.init(3, 18.5), .init(14, 14)],
+        [.init(-28, 1), .init(-32, -3)], [.init(28, -1), .init(32, -5)],
+        [.init(-26, -32), .init(-24, -33)], [.init(26, -33), .init(24, -34.5)],
+      ])
+  }()
 }
 
-// MARK: Course 3, a slippery spiral
+// MARK: Course 3, a slippery mountain
 
 extension Stage {
   static let ice: Stage = {
-    let axis = GroundPoint(0, -8)
-    func spoke(_ degrees: Float, _ radius: Float) -> GroundPoint {
-      let a = degrees * .pi / 180
-      return axis + GroundPoint(sin(a), cos(a)) * radius
-    }
-    var surfaces: [IslandSurface] = [.init(center: spoke(0, 12), radius: 5, height: 0)]
-    for (i, r): (Int, Float) in [3.4, 2.6, 3.4, 2.4, 3.4, 2.6, 3, 3.4].enumerated() {
-      surfaces.append(
-        .init(center: spoke(Float(i + 1) * 40, 12), radius: r, height: Float(i + 1) * 1.2))
-    }
-    surfaces += [
-      .init(center: axis, radius: 4.5, height: 11.4),
-      .init(center: spoke(320, 6.55), radius: 1.25, height: 10.3, candy: .foam),
-      .init(center: spoke(160, 17), radius: 1.3, height: 5.8, candy: .jelly(0x9defff)),
-      .init(center: spoke(160, 22.2), radius: 1.5, height: 7.4, candy: .macaron(0xffd24f)),
-    ]
+    var land = Land()
+    land.cake(0, 14, 19, 0)
+    let foot = land.cake(0, -26, 25, 0.55)
+    let low = land.cake(0, -28, 18, 4.1)
+    let high = land.cake(0, -29, 12.5, 7.9)
+    let summit = land.cake(0, -30, 7.5, 11.6)
+    land.road(around: low, from: -14, to: -48, rising: 0.55, width: 2.7)
+    land.road(around: high, from: 270, to: 200, rising: 4.1, width: 2.5)
+    land.road(around: summit, from: 150, to: 50, rising: 7.9, width: 2.3)
+    // Floes drift around the mountain, each a little higher than the last.
+    let e1 = land.cake(37, -4, 9, 1.4)
+    let e2 = land.cake(45, -29, 8.5, 3)
+    let e3 = land.cake(32, -51, 8, 4.6)
+    land.stones(0, e1, [.jelly(0x9defff), .foam])
+    let s1 = land.stones(e1, e2, [.foam, .jelly(0x9defff)])
+    let s2 = land.stones(e2, e3, [.jelly(0x9defff), .foam])
+    land.stones(e3, low, [.foam, .jelly(0x9defff)])
+    let w1 = land.cake(-38, -6, 9.5, 1.6)
+    let w2 = land.cake(-42, -34, 8, 3.4)
+    land.stones(0, w1, [.foam, .jelly(0x9defff), .foam])
+    let s3 = land.stones(w1, w2, [.jelly(0x9defff), .foam])
+    // Snowdrifts.
+    land.hill(9, 10, [5.5, 3.6], on: 0)
+    land.cake(-9, 12, 3.8, 2)
+    let eastTop = land.hill(39, -4, [5.4, 3.6, 2.2], on: 1.4)
+    let westTop = land.cake(-40, -7, 4.2, 3.6)
+    let ledge = land.pad(9.5, -15.4, 4.7, .macaron(0xff9ec4), 1.3)
+    land.pad(-5, -17.5, 4.7, .foam, 1.2)
+    let step = land.pad(-51.8, -38, 5, .foam)
+    let secret = land.pad(-55.6, -41.3, 7, .macaron(0xffd24f), 1.5)
+
+    land.foe(.mochi, 0, 8, 2.6)
+    land.foe(.konpeito, 34, 1.5, 1)
+    land.foe(.mochi, 46, -31, 2.4)
+    land.foe(.konpeito, 32, -52, 1.6)
+    land.iron(6, -13, .init(2, 0.2))
+    land.foe(.mochi, -42, -33, 2.4)
+    land.ghost(over: s1[1])
+    land.foe(.mochi, -8, 22, 2.2)
+    land.foe(.konpeito, 10, 20, 1.4)
+    land.iron(13, -8, .init(2.4, -0.8))
+    land.foe(.mochi, -33, -1, 1.6)
+    land.ghost(over: s2[0])
+    land.ghost(over: s3[1])
+    land.foe(.mochi, 14.8, -30, 0.9)
+    land.foe(.konpeito, 4, -19, 0.5)
+
+    land.tree(0x83d9f1, [(5, 29), (-13, 24), (-16, 8), (33, -9), (50, -25), (28, -55), (-45, -38.5)])
+    land.tree(0xffffff, [(-5, 29), (14, 22), (15.5, 5), (-3, 1), (43, -35), (36, -47), (-32, -10)])
+    land.tree(0xc9e6ff, [(21, -18), (-22, -20), (-23, -30), (22, -36), (3.4, -35.4), (-3.4, -35.4)])
+    _ = foot
     return Stage(
       id: .ice, name: "しゃりしゃりアイス山", intro: "氷はつるつる！ 早めにブレーキして頂上へ登ろう",
       price: 2,
@@ -365,136 +505,165 @@ extension Stage {
         sea: 0x8fc4ee, foam: 0xeefaff, sky: 0xc3d4fb, haze: 0xe6eeff, hills: [0xd8e8fb, 0xb9d3f4],
         cakes: [0xc5d7ee, 0xb6c8e8, 0xd6dff2], icing: [0xf2fbff, 0xbfeaff, 0xd9d6ff, 0xffe3f1],
         sun: 0xf4f6ff, shade: 0xd8e4ff, weather: .snow),
-      spawn: spoke(0, 15.2), surfaces: surfaces, drops: [2, 3, 4, 5, 7],
-      foes: [
-        .init(surface: 0, center: spoke(-8, 11), kind: .sweet(.mochi, roam: 1.1)),
-        .init(surface: 1, center: spoke(44, 12.8), kind: .sweet(.konpeito, roam: 0.6)),
-        .init(surface: 3, center: spoke(124, 12.9), kind: .sweet(.mochi, roam: 1)),
-        .init(surface: 5, center: spoke(204, 12.9), kind: .sweet(.konpeito, roam: 0.6)),
-        .init(surface: 6, center: spoke(240, 12), kind: .iron(.init(0.9, 0.5))),
-        .init(surface: 8, center: spoke(324, 12.9), kind: .sweet(.mochi, roam: 1)),
-        .init(surface: 10, center: spoke(320, 6.55), kind: .sweet(.ghost, roam: 1.8)),
-      ],
-      trees: [
-        .init(-3.6, 5.4, on: 0, 0x83d9f1), .init(3.6, 5.4, on: 0, 0xffffff),
-        .init(spoke(46, 9.7).x, spoke(46, 9.7).y, on: 1, 0x83d9f1),
-        .init(spoke(112, 10.4).x, spoke(112, 10.4).y, on: 3, 0xffffff),
-        .init(spoke(192, 10.4).x, spoke(192, 10.4).y, on: 5, 0x83d9f1),
-        .init(2.6, -10.2, on: 9, 0xffffff), .init(-2.6, -10.2, on: 9, 0xffffff),
-      ],
-      goal: .star, summit: 9, secret: 12, grip: 4.6)
+      spawn: .init(0, 28), surfaces: land.surfaces, drops: [eastTop, e3, westTop, w2, ledge],
+      foes: land.foes, trees: land.trees, goal: .star, summit: summit, secret: secret,
+      paths: [
+        [.init(0, 25), .init(0, 12)], [.init(0, 4), .init(-4, -8)], [.init(10, 15), .init(17, 8)],
+        [.init(-12, 17), .init(-17, 7)],
+      ], grip: 4.6)
   }()
 }
 
 // MARK: Course 4, hot chocolate
 
 extension Stage {
-  static let chocolate = Stage(
-    id: .chocolate, name: "とろとろチョコ火山", intro: "あつあつチョコの海！ 落ちるとハートが減るよ",
-    price: 4,
-    theme: Theme(
-      sea: 0x6b2f1c, foam: 0xd9793b, sky: 0xffb27a, haze: 0xffc99a, cloud: 0xffe0c2,
-      hills: [0x8a4a35, 0xa35a3c], cakes: [0x7a4630, 0x8d5336, 0x6a3b2b],
-      icing: [0xd98b4f, 0xf2b066, 0xb9653f, 0xffc98c], sun: 0xffdcb0, shade: 0xffd9cf,
-      weather: .embers),
-    spawn: .init(0, 13.2),
-    surfaces: [
-      .init(center: .init(0, 10), radius: 5.5, height: 0.4),
-      .init(center: .init(0, 1.6), radius: 1.35, height: 0.95, candy: .pudding),
-      .init(center: .init(0, -5), radius: 3.6, height: 1.6),
-      .init(center: .init(-5.9, -6.5), radius: 1.25, height: 2.2, candy: .wax),
-      .init(center: .init(-12, -5), radius: 3.8, height: 3),
-      .init(center: .init(5.9, -6.5), radius: 1.25, height: 2.2, candy: .wax),
-      .init(center: .init(12, -5), radius: 3.8, height: 3),
-      .init(center: .init(-13, -12), radius: 1.35, height: 4.2, candy: .pudding),
-      .init(center: .init(-12, -19), radius: 3.9, height: 5.6),
-      .init(center: .init(12.5, -12), radius: 1.35, height: 4, candy: .macaron(0xff9d5c)),
-      .init(center: .init(12, -19), radius: 3.9, height: 5.4),
-      .init(center: .init(-5.6, -20.8), radius: 1.25, height: 6.3, candy: .slime(0xffb347)),
-      .init(center: .init(5.6, -20.8), radius: 1.25, height: 6.2, candy: .slime(0xffb347)),
-      .init(center: .init(0, -24.6), radius: 4.2, height: 7.2),
-      .init(center: .init(0, -37.2), radius: 4.8, height: 10.6),
-      .init(center: .init(0, -30.6), radius: 1.3, height: 8.7, candy: .foam),
-      .init(center: .init(18.5, -21), radius: 1.25, height: 6.7, candy: .foam),
-      .init(center: .init(23, -17), radius: 1.5, height: 8.6, candy: .macaron(0xffd24f)),
-    ],
-    movers: [
-      1: .init(sway: .init(0, 0, 1), period: 4.6), 7: .init(sway: .init(0, 0.9, 0), period: 4.8),
-      9: .init(sway: .init(1.6, 0, 0), period: 4.8), 15: .init(sway: .init(0, 0.7, 0), period: 4.4),
-    ],
-    drops: [2, 4, 6, 8, 10],
-    foes: [
-      .init(surface: 0, center: .init(0, 8), kind: .iron(.init(2.2, 0))),
-      .init(surface: 2, center: .init(1, -6.1), kind: .sweet(.konpeito, roam: 0.7)),
-      .init(surface: 4, center: .init(-12.8, -4), kind: .sweet(.mochi, roam: 1.2)),
-      .init(surface: 6, center: .init(12.8, -4), kind: .sweet(.konpeito, roam: 0.8)),
-      .init(surface: 8, center: .init(-12.6, -20), kind: .iron(.init(1.5, 0.4))),
-      .init(surface: 10, center: .init(12.6, -20.2), kind: .sweet(.mochi, roam: 1.1)),
-      .init(surface: 13, center: .init(0, -24.2), kind: .sweet(.konpeito, roam: 1.3)),
-      .init(surface: 11, center: .init(-5.6, -20.8), kind: .sweet(.ghost, roam: 1.8)),
-      .init(surface: 15, center: .init(0, -30.6), kind: .sweet(.ghost, roam: 1.8)),
-    ],
-    trees: [
-      .init(-3.9, 11.6, on: 0, 0xffb248), .init(3.9, 11.6, on: 0, 0xff849d),
-      .init(-14.7, -6.2, on: 4, 0xff849d), .init(14.7, -6.2, on: 6, 0xffb248),
-      .init(-14.8, -17.8, on: 8, 0xffb248), .init(-2.9, -39.6, on: 14, 0xff849d),
-      .init(2.9, -39.6, on: 14, 0xff849d),
-    ],
-    goal: .star, summit: 14, secret: 17, scalding: true)
+  static let chocolate: Stage = {
+    var land = Land()
+    land.cake(0, 22, 13, 0.4)
+    let foot = land.cake(0, -14, 18, 0.9)
+    let cone = land.cake(0, -16, 11.5, 4.5)
+    let collar = land.cake(0, -17, 8, 8)
+    let summit = land.cake(0, -17.5, 4.8, 11)
+    land.road(around: cone, from: 20, to: 62, rising: 0.9)
+    land.road(around: collar, from: 110, to: 180, rising: 4.5, width: 2)
+    land.road(around: summit, from: 240, to: 340, rising: 8, width: 1.8)
+    let west = land.cake(-34, -6, 10, 3)
+    let east = land.cake(34, -6, 10, 3)
+    let northWest = land.cake(-29, -38, 10, 5.6)
+    let northEast = land.cake(29, -38, 10, 5.4)
+    let north = land.cake(0, -55, 9.5, 7.2)
+    let a = land.stones(0, foot, [.pudding])
+    land.stones(foot, west, [.wax, .pudding])
+    land.stones(foot, east, [.wax, .macaron(0xff9d5c)])
+    let b = land.stones(west, northWest, [.pudding, .foam, .pudding])
+    let c = land.stones(east, northEast, [.macaron(0xff9d5c), .foam, .macaron(0xff9d5c)])
+    let d = land.stones(northWest, north, [.slime(0xffb347), .foam, .slime(0xffb347)])
+    let e = land.stones(northEast, north, [.slime(0xffb347), .foam, .slime(0xffb347)])
+    land.stones(north, foot, [.foam, .pudding, .foam])
+    // Crags to climb on the outer islands.
+    land.hill(-5.5, 20, [4, 2.4], on: 0.4)
+    let westTop = land.cake(-36, -7, 4.2, 5.2)
+    let eastTop = land.hill(36, -7, [5.4, 3.8, 2.4], on: 3)
+    let westPeak = land.hill(-31, -40, [5.4, 3.8, 2.4], on: 5.6)
+    let eastPeak = land.cake(31, -40, 4.2, 7.6)
+    let northTop = land.hill(0, -57, [5, 3.2], on: 7.2)
+    let step = land.pad(41.6, -41.5, 7, .foam)
+    let secret = land.pad(45.7, -38.5, 8.8, .macaron(0xffd24f), 1.5)
+
+    land.iron(1, 17, .init(2.4, 0))
+    land.foe(.konpeito, -10, -4, 1.4)
+    land.foe(.mochi, -29, -2, 2)
+    land.foe(.konpeito, 29, -3, 1)
+    land.iron(-25, -34, .init(1.6, 1.2))
+    land.foe(.mochi, 24, -35, 1.8)
+    land.foe(.konpeito, 5.8, -52, 0.8)
+    land.ghost(over: d[1])
+    land.ghost(over: e[1])
+    land.foe(.mochi, 5.5, 25, 2)
+    land.foe(.mochi, 14.5, -15, 1.4)
+    land.foe(.konpeito, -14.6, -17, 1)
+    land.ghost(over: b[1])
+    land.ghost(over: c[1])
+    land.foe(.mochi, -5.8, -51.8, 1)
+
+    land.tree(0xffb248, [(-9, 28), (-42, -2), (40, 0), (-36, -33), (35, -32), (14, -4)])
+    land.tree(0xff849d, [(9, 29), (-34, 1), (28, -11), (-23, -43), (23, -44), (-14, -6)])
+    land.tree(0xffd08a, [(10.5, 17), (-30, -13), (6, -60.5), (-6, -60.5), (12, -24.5)])
+    return Stage(
+      id: .chocolate, name: "とろとろチョコ火山", intro: "あつあつチョコの海！ 落ちるとハートが減るよ",
+      price: 4,
+      theme: Theme(
+        sea: 0x6b2f1c, foam: 0xd9793b, sky: 0xffb27a, haze: 0xffc99a, cloud: 0xffe0c2,
+        hills: [0x8a4a35, 0xa35a3c], cakes: [0x7a4630, 0x8d5336, 0x6a3b2b],
+        icing: [0xd98b4f, 0xf2b066, 0xb9653f, 0xffc98c], sun: 0xffdcb0, shade: 0xffd9cf,
+        weather: .embers),
+      spawn: .init(0, 31), surfaces: land.surfaces,
+      movers: [
+        a[0]: .init(sway: .init(1.4, 0, 0), period: 4.6), b[1]: .init(sway: .init(0, 0.8, 0), period: 4.8),
+        c[1]: .init(sway: .init(1.5, 0, 0), period: 4.8), d[1]: .init(sway: .init(0, 0.8, 0), period: 4.4),
+        e[1]: .init(sway: .init(0, 0.8, 0), period: 4.4),
+      ],
+      drops: [westTop, eastTop, westPeak, eastPeak, northTop],
+      foes: land.foes, trees: land.trees, goal: .star, summit: summit, secret: secret,
+      paths: [
+        [.init(0, 28), .init(0, 10.5)], [.init(0, 2), .init(4, -2)],
+        [.init(-12, -11), .init(-16, -10)], [.init(13, -10.5), .init(16, -10)],
+      ], scalding: true)
+  }()
 }
 
 // MARK: Course 5, light as candyfloss
 
 extension Stage {
-  static let night = Stage(
-    id: .night, name: "ふわふわ星空の城", intro: "体がふわふわ！ 星空の頂上でカチコチ王と決着だ",
-    price: 7,
-    theme: Theme(
-      sea: 0x4a4391, foam: 0x8d83d8, sky: 0x2c2a66, haze: 0x5b51a3, cloud: 0x8f86d6,
-      hills: [0x564cA0, 0x6a5cb8], cakes: [0xa08bd0, 0x8f7cc6, 0xb79bd8],
-      icing: [0x9fb4ff, 0xe3a8ff, 0x8fe0ff, 0xffb0dc], sun: 0xdfe3ff, shade: 0xb9b4ff,
-      brightness: 0.86, weather: .stars),
-    spawn: .init(0, 12.4),
-    surfaces: [
-      .init(center: .init(0, 9), radius: 5.5, height: 1),
-      .init(center: .init(-10.5, 1), radius: 3.6, height: 3),
-      .init(center: .init(10.5, 1), radius: 3.6, height: 3.4),
-      .init(center: .init(0, -1), radius: 1.4, height: 3, candy: .jelly(0x8fb4ff)),
-      .init(center: .init(0, -9), radius: 3.8, height: 5.2),
-      .init(center: .init(-14, -7), radius: 1.35, height: 5, candy: .foam),
-      .init(center: .init(-13, -16), radius: 3.8, height: 7.4),
-      .init(center: .init(14, -7), radius: 1.35, height: 5.4, candy: .foam),
-      .init(center: .init(13, -16), radius: 3.8, height: 7.8),
-      .init(center: .init(-5.5, -20.5), radius: 1.35, height: 9, candy: .jelly(0xd58bff)),
-      .init(center: .init(5.5, -20.5), radius: 1.35, height: 9.2, candy: .jelly(0xd58bff)),
-      .init(center: .init(0, -26), radius: 3.8, height: 11),
-      .init(center: .init(0, -32), radius: 1.35, height: 12.6, candy: .pudding),
-      .init(center: .init(0, -43), radius: 7.15, height: 14.6),
-      .init(center: .init(-20, -18), radius: 1.3, height: 10, candy: .foam),
-      .init(center: .init(-25, -12), radius: 1.6, height: 12.6, candy: .macaron(0xffd24f)),
-    ],
-    movers: [
-      3: .init(sway: .init(0, 1.1, 0), period: 5.6), 9: .init(sway: .init(1.3, 0, 0), period: 5),
-      10: .init(sway: .init(1.3, 0, 0), period: 5, phase: .pi),
-      12: .init(sway: .init(2, 0, 0), period: 5.2),
-    ],
-    drops: [1, 2, 4, 6, 8],
-    foes: [
-      .init(surface: 0, center: .init(-1.6, 7.6), kind: .sweet(.mochi, roam: 1.2)),
-      .init(surface: 1, center: .init(-11.2, 2), kind: .sweet(.konpeito, roam: 0.7)),
-      .init(surface: 2, center: .init(11.2, 2), kind: .sweet(.mochi, roam: 1.1)),
-      .init(surface: 4, center: .init(0, -8), kind: .iron(.init(1.9, 0))),
-      .init(surface: 5, center: .init(-14, -7), kind: .sweet(.ghost, roam: 1.9)),
-      .init(surface: 7, center: .init(14, -7), kind: .sweet(.ghost, roam: 1.9)),
-      .init(surface: 6, center: .init(-13.6, -17), kind: .sweet(.mochi, roam: 1.1)),
-      .init(surface: 8, center: .init(13.6, -17), kind: .sweet(.konpeito, roam: 0.8)),
-      .init(surface: 11, center: .init(0, -25.6), kind: .sweet(.konpeito, roam: 1.2)),
-    ],
-    trees: [
-      .init(-3.9, 10.6, on: 0, 0xba94ef), .init(3.9, 10.6, on: 0, 0x83d9f1),
-      .init(-12.9, -0.6, on: 1, 0x83d9f1), .init(12.9, -0.6, on: 2, 0xba94ef),
-      .init(-4.86, -47.25, on: 13, 0xba94ef), .init(4.86, -47.25, on: 13, 0xba94ef),
-    ],
-    goal: .king, summit: 13, secret: 15, returns: [13: .init(0, 5.35)], gravity: 15,
-    floating: true, fury: 1.2)
+  static let night: Stage = {
+    var land = Land()
+    land.cake(0, 20, 13, 1)
+    let west = land.cake(-31, 4, 11, 3)
+    let east = land.cake(31, 4, 11, 3.4)
+    let middle = land.cake(0, -13, 12, 5.2)
+    let northWest = land.cake(-34, -33, 11, 7.4)
+    let northEast = land.cake(34, -34, 11, 7.8)
+    let north = land.cake(0, -51, 12, 11)
+    let court = land.cake(0, -84, 12.5, 14.1)
+    let summit = land.cake(0, -84, 7.15, 14.6)
+    let puff = Footing.jelly(0x8fb4ff), plum = Footing.jelly(0xd58bff)
+    land.stones(0, west, [puff, .foam])
+    land.stones(0, east, [puff, .foam])
+    let a = land.stones(0, middle, [puff, puff])
+    let b = land.stones(west, northWest, [.foam, plum, .foam])
+    let c = land.stones(east, northEast, [.foam, plum, .foam])
+    let d = land.stones(northWest, north, [plum, .foam, plum])
+    let e = land.stones(northEast, north, [plum, .foam, plum])
+    let f = land.stones(north, court, [.pudding, puff])
+    // Towers that suit long, floating jumps.
+    land.cake(6.5, 18, 3.4, 3.6)
+    let westTop = land.cake(-33, 3, 4, 6.2)
+    let eastTop = land.hill(33, 3, [6, 4.2, 2.6], on: 3.4)
+    let middleTop = land.cake(0, -15, 4.4, 8.2)
+    let westPeak = land.hill(-36, -35, [6, 4.2, 2.6], on: 7.4)
+    let eastPeak = land.cake(36, -36, 4, 11)
+    land.hill(0, -53, [5.5, 3.6], on: 11)
+    let step = land.pad(-49.6, -36.5, 9.6, .foam)
+    let secret = land.pad(-54.9, -32.7, 12.2, .macaron(0xffd24f), 1.6)
+
+    land.foe(.mochi, -5, 17, 2.4)
+    land.foe(.konpeito, -26, 9, 1.4)
+    land.foe(.mochi, 26, 9, 2)
+    land.iron(0, -5.5, .init(3, 0))
+    land.ghost(over: b[1])
+    land.ghost(over: c[1])
+    land.foe(.mochi, -28, -29, 2)
+    land.foe(.konpeito, 29, -30, 1.2)
+    land.foe(.konpeito, 7.5, -47, 1.2)
+    land.foe(.mochi, -8, -16, 1.6)
+    land.ghost(over: d[1])
+    land.ghost(over: e[1])
+    land.foe(.mochi, -7.5, -48, 1.6)
+    land.iron(0, -74.2, .init(2.4, 0))
+
+    land.tree(0xba94ef, [(-8, 27), (-38, 9), (38, 10), (-41, -28), (9, -20), (8, -58.5), (-4.86, -88.25)])
+    land.tree(0x83d9f1, [(9, 27), (-26, -3), (26, -3), (41, -29), (-9, -8), (-8, -58.5), (4.86, -88.25)])
+    land.tree(0xffb0dc, [(-10, 13), (-31, 13), (31, 13.5), (-30, -41), (29, -41), (9, -7.5)])
+    return Stage(
+      id: .night, name: "ふわふわ星空の城", intro: "体がふわふわ！ 星空の頂上でカチコチ王と決着だ",
+      price: 7,
+      theme: Theme(
+        sea: 0x4a4391, foam: 0x8d83d8, sky: 0x2c2a66, haze: 0x5b51a3, cloud: 0x8f86d6,
+        hills: [0x564cA0, 0x6a5cb8], cakes: [0xa08bd0, 0x8f7cc6, 0xb79bd8],
+        icing: [0x9fb4ff, 0xe3a8ff, 0x8fe0ff, 0xffb0dc], sun: 0xdfe3ff, shade: 0xb9b4ff,
+        brightness: 0.86, weather: .stars),
+      spawn: .init(0, 29), surfaces: land.surfaces,
+      movers: [
+        a[0]: .init(sway: .init(1.8, 0, 0), period: 5.6), a[1]: .init(sway: .init(0, 1, 0), period: 5),
+        b[1]: .init(sway: .init(0, 1.2, 0), period: 5), c[1]: .init(sway: .init(2, 0, 0), period: 5),
+        d[1]: .init(sway: .init(0, 0, 1.8), period: 5), e[1]: .init(sway: .init(0, 1.2, 0), period: 5),
+        f[1]: .init(sway: .init(2, 0, 0), period: 5.2),
+      ],
+      drops: [westTop, eastTop, middleTop, westPeak, eastPeak],
+      foes: land.foes, trees: land.trees, goal: .king, summit: summit, secret: secret,
+      paths: [
+        [.init(0, 26), .init(0, 9)], [.init(-5, 22), .init(-11.5, 15)], [.init(4, 23), .init(11.5, 15)],
+        [.init(0, -60), .init(0, -62)], [.init(0, -73), .init(0, -76)],
+      ], gravity: 15, floating: true, fury: 1.2)
+  }()
 }

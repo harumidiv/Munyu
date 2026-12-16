@@ -68,6 +68,9 @@ final class SweetFoeTests: XCTestCase {
                     let bait = spot.center + GroundPoint(sin(a), cos(a)) * 2.5
                     foe.patrol(Float(frame) * step, player: bait.at(floor.height), dt: step)
                     if !floor.contains(foe.position, margin: -0.5) { bad.insert("edge") }
+                    for s in world.surfaces where s.height > floor.height && s.contains(foe.position, margin: 0.4) {
+                        bad.insert("cliff \(s.center) \(s.radius)")
+                    }
                     for solid in world.solids where simd_distance(solid.center, foe.position) < solid.radius + 0.3 {
                         bad.insert("tree \(solid.center)")
                     }
@@ -126,28 +129,63 @@ final class StageTests: XCTestCase {
         return 5.65 * ((v + sqrt(d)) / gravity - 0.1) * 0.85
     }
 
-    private func gap(_ a: IslandSurface, _ b: IslandSurface) -> Float {
-        // The bridge is narrow, so its half width stands in for a radius.
-        simd_distance(a.center, b.center) - a.radius - b.radius
-    }
-
+    /// Walks a grid over the real ground, then jumps from wherever that leads.
     func testEveryPlaceCanBeReached() {
+        struct Cell: Hashable { let x: Int, z: Int }
+        let size: Float = 0.8
         for stage in Stage.ID.allCases.map(Stage.named) {
-            var reached: Set<Int> = [0]
-            var queue = [0]
-            while let i = queue.popLast() {
-                let a = stage.surfaces[i]
-                for (j, b) in stage.surfaces.enumerated() where !reached.contains(j) {
-                    // Movers pass through their resting place, so waiting makes it reachable.
-                    if gap(a, b) <= range(from: a, rise: b.height - a.height, gravity: stage.gravity) {
-                        reached.insert(j)
-                        queue.append(j)
+            let all = stage.surfaces
+            func point(_ c: Cell) -> GroundPoint { .init(Float(c.x), Float(c.z)) * size }
+            var tops = [Cell: Int]()
+            for (i, s) in all.enumerated() {
+                let reach = Int(s.radius / size) + 1
+                let cx = Int((s.center.x / size).rounded()), cz = Int((s.center.y / size).rounded())
+                for x in cx - reach...cx + reach {
+                    for z in cz - reach...cz + reach {
+                        let c = Cell(x: x, z: z)
+                        guard s.contains(point(c), margin: -0.1) else { continue }
+                        if let j = tops[c], all[j].height >= s.height { continue }
+                        tops[c] = i
                     }
                 }
             }
-            let needed = stage.drops + [stage.summit] + [stage.secret].compactMap { $0 }
-            XCTAssertEqual(needed.filter { !reached.contains($0) }, [], "\(stage.id)")
-            XCTAssertEqual(stage.surfaces.indices.filter { !reached.contains($0) }, stage.towers, "\(stage.id)")
+            for t in stage.trees {
+                for c in tops.keys where simd_distance(point(c), .init(t.x, t.z)) < 0.6 { tops[c] = nil }
+            }
+            let cells = Dictionary(grouping: tops.keys) { tops[$0]! }
+            var seen = Set<Cell>(), queue = [Cell](), reached = Set<Int>()
+            func visit(_ c: Cell) {
+                guard let i = tops[c], seen.insert(c).inserted else { return }
+                reached.insert(i)
+                queue.append(c)
+            }
+            visit(.init(x: Int((stage.spawn.x / size).rounded()), z: Int((stage.spawn.y / size).rounded())))
+            var tried = [Int: Int]()
+            while true {
+                while let c = queue.popLast() {
+                    for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                        let next = Cell(x: c.x + dx, z: c.z + dz)
+                        if let j = tops[next], all[j].height - all[tops[c]!].height <= 0.6 { visit(next) }
+                    }
+                }
+                guard tried[0] != seen.count else { break }
+                tried[0] = seen.count
+                for (j, s) in all.enumerated() where !reached.contains(j) {
+                    let near = seen.contains { c in
+                        let from = all[tops[c]!]
+                        // Charging on a pad draws the rider to its centre.
+                        let start = from.candy == nil ? point(c) : from.center
+                        return simd_distance(start, s.center) - s.radius
+                            <= range(from: from, rise: s.height - from.height, gravity: stage.gravity)
+                    }
+                    if near { cells[j]?.forEach(visit) }
+                }
+            }
+            let hidden = all.indices.filter { !reached.contains($0) && cells[$0] != nil }
+            XCTAssertEqual(hidden, stage.towers, "\(stage.id)")
+            for key in stage.drops + [stage.summit] + [stage.secret].compactMap({ $0 }) {
+                XCTAssertTrue(reached.contains(key), "\(stage.id) \(key)")
+            }
         }
     }
 
@@ -158,10 +196,15 @@ final class StageTests: XCTestCase {
                 XCTAssertTrue(stage.surfaces[t.surface].contains(.init(t.x, t.z), margin: -0.5), "\(stage.id) tree \(t.x) \(t.z)")
             }
             for key in stage.movers.keys { XCTAssertNotNil(stage.surfaces[key].candy) }
-            // Nothing solid may stand where the rider comes back or a star waits.
-            for (i, s) in stage.surfaces.enumerated() where s.candy == nil && !s.bridge {
-                let p = i == 0 ? stage.spawn : s.center + (stage.returns[i] ?? .zero)
-                for t in stage.trees { XCTAssertGreaterThan(simd_distance(p, .init(t.x, t.z)), 1.1, "\(stage.id) \(i)") }
+            // Nothing solid may stand where the rider starts or a star waits.
+            let open = [stage.spawn] + (stage.drops + [stage.summit]).map { stage.surfaces[$0].center }
+            for p in open {
+                for t in stage.trees { XCTAssertGreaterThan(simd_distance(p, .init(t.x, t.z)), 1.1, "\(stage.id) \(p)") }
+            }
+            // Trees and enemies belong on the surface that is actually on top there.
+            for (key, p) in stage.trees.map({ ($0.surface, GroundPoint($0.x, $0.z)) }) + stage.foes.map({ ($0.surface, $0.center) }) {
+                let top = stage.surfaces.filter { $0.contains(p) }.map(\.height).max()
+                XCTAssertEqual(stage.surfaces[key].height, top, "\(stage.id) \(p)")
             }
         }
     }

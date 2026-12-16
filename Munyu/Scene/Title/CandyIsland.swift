@@ -12,6 +12,8 @@ struct IslandSurface {
   var height: Float
   var candy: Footing? = nil
   var bridge: Bool = false
+  /// A step of a hill or a road, without toppings to trip over.
+  var plain: Bool = false
 
   func contains(_ p: GroundPoint, margin: Float = 0) -> Bool {
     let offset = p - center
@@ -43,6 +45,9 @@ final class CandyIsland {
   private let lock = SCNNode()
   private let backdrop = SCNNode()
   private let horizon = SCNNode()
+  private let flurry = SCNNode()
+  /// Flowers and sprinkles, too small to see from far away.
+  private var garnishes = [(node: SCNNode, surface: Int)]()
   private var land = [Int: SCNNode]()
   private var scenery = [(SCNNode, Float)]()
   private var materials = [Int: SCNMaterial]()
@@ -71,6 +76,7 @@ final class CandyIsland {
       }
     }
     landscape()
+    for path in stage.paths { trail(path) }
     if stage.id == .island { landmarks() }
     if stage.id == .hub { castle() }
     if stage.goal == .king { windmill() }
@@ -112,10 +118,10 @@ final class CandyIsland {
   }
 
   @discardableResult private func ball(
-    _ parent: SCNNode, _ color: Int, _ p: SIMD3<Float>, _ size: SIMD3<Float>
+    _ parent: SCNNode, _ color: Int, _ p: SIMD3<Float>, _ size: SIMD3<Float>, segments: Int = 14
   ) -> SCNNode {
     let sphere = SCNSphere(radius: 1)
-    sphere.segmentCount = 14
+    sphere.segmentCount = segments
     let n = part(parent, sphere, color, p)
     n.simdScale = size
     return n
@@ -145,9 +151,8 @@ final class CandyIsland {
     let grass =
       stage.id == .island
       ? [
-        0: 0xb6df7a, 1: 0xffb764, 2: 0x68dcb9, 3: 0xffb9d3, 4: 0xff90ad, 5: 0x7fe0e3, 6: 0xffc876,
-        16: 0xffcf77, 17: 0x88d7ff, 18: 0xf892ae, 19: 0xa998fb, 20: 0xffabac,
-      ][index] ?? 0xffc895 : stage.theme.icing[index % stage.theme.icing.count]
+        0: 0xb6df7a, 1: 0xffc876, 2: 0x7fdcb8, 3: 0xffc0dc, 4: 0xff9fba, 5: 0x8fdcf0, 6: 0xffd98a,
+      ][index] ?? [0xc9e88f, 0xffd58f, 0xffb9d3, 0x9fe3d6, 0xbfb0ff][Int(s.radius * 10) % 5] : stage.theme.icing[index % stage.theme.icing.count]
     let cake = stage.theme.cakes[index % stage.theme.cakes.count]
     let depth = depth(s)
     let crumb = cylinder(
@@ -157,13 +162,32 @@ final class CandyIsland {
       cylinder(group, 0xffe1a0, r - 0.05, 0.16, .init(0, -0.84 - Float(j), 0))
     }
     cylinder(group, 0xfff2c5, r - 0.02, 0.24, .init(0, -0.33, 0))
-    Bakery.cake(on: group, radius: r, icing: grass, index: index)
+    Bakery.cake(on: group, radius: r, icing: grass, index: index, toppings: !s.plain)
+    if !s.plain {
+      let small = SCNNode()
+      garnish(small, r, index)
+      let crumbs = small.flattenedClone()
+      crumbs.castsShadow = false
+      crumbs.simdPosition = s.center.at(s.height)
+      garnishes.append((crumbs, index))
+      root.addChildNode(crumbs)
+    }
+    let n = group.flattenedClone()
+    n.simdPosition = s.center.at(s.height)
+    land[index] = n
+    root.addChildNode(n)
+  }
+
+  private func garnish(_ group: SCNNode, _ r: Float, _ index: Int) {
+    // Wide land needs more to look at, spread over its middle as well.
+    let wide = max(1, r / 8)
     // A handful of narrow sugar sprinkles on the outer band of the icing.
     var flecks = Skin(.cream)
     let flavors = [0xff737e, 0x61c8cc, 0xffedb4, 0xfffcfa, 0xfaa546]
-    for j in 0..<Int(r * 14) {
+    for j in 0..<Int(r * 14 * wide) {
       let a = Float(j) * 2.39996
-      let p = ring(r * (0.58 + 0.32 * abs(sin(7.11 * a))), 0.022, a)
+      let band = abs(sin(7.11 * a))
+      let p = ring(r * (wide > 1 ? 0.08 + 0.84 * sqrt(band) : 0.58 + 0.32 * band), 0.022, a)
       let dir = ring(0.084, 0, a * 3.38)
       let c = rgb(flavors[j % flavors.count])
       flecks.rings(8, rows: 7) { k, t in
@@ -175,38 +199,60 @@ final class CandyIsland {
     }
     flecks.mount(on: group)
     // Tiny daisies in loose clumps keep the playable centre easy to read.
-    for j in 0..<10 {
+    for j in 0..<Int(10 * wide * wide) {
       let a = Float(j) * 2.39996
-      let distance = r * (0.69 + 0.18 * cos(a * 6))
+      let distance =
+        r * (wide > 1 ? 0.1 + 0.8 * sqrt(abs(sin(a * 5.3))) : 0.69 + 0.18 * cos(a * 6))
       let p = SIMD3<Float>(sin(a) * distance, 0.03, cos(a) * distance)
       for k in 0..<5 {
         let t = Float(k) * 1.2566
         let c = j % 3 == 0 ? 0xff7596 : 0xfffcee
-        ball(group, c, p + SIMD3(0.096 * sin(t), 0, 0.096 * cos(t)), .init(0.074, 0.054, 0.074))
+        ball(group, c, p + SIMD3(0.096 * sin(t), 0, 0.096 * cos(t)), .init(0.074, 0.054, 0.074), segments: 6)
       }
-      ball(group, 0xffc339, p + SIMD3(0, 0.04, 0), .init(0.074, 0.06, 0.074))
+      ball(group, 0xffc339, p + SIMD3(0, 0.04, 0), .init(0.074, 0.06, 0.074), segments: 6)
     }
     // Grass tufts and drops of vanilla icing.
-    for i in 0..<14 {
+    for i in 0..<Int(14 * wide * wide) {
       let a = Float(i) * 2.39996
       let edge = SIMD3<Float>(sin(a), 0, cos(a))
-      let leaf = edge * (r * (0.76 + 0.12 * sin(a * 3.83)))
+      let leaf =
+        edge * (r * (wide > 1 ? 0.12 + 0.8 * sqrt(abs(sin(a * 3.83))) : 0.76 + 0.12 * sin(a * 3.83)))
       for j in -1...1 {
         let size: Float = 0.115 + 0.037 * cos(8 * a + Float(j))
         let sprout = ball(
           group, index == 4 ? 0xe85f81 : 0x53b880, leaf + SIMD3(Float(j) * 0.08, size * 0.36, 0),
-          .init(0.039, size, 0.056))
+          .init(0.039, size, 0.056), segments: 6)
         sprout.eulerAngles.z = -Float(j) * 0.52
       }
       if index != 0 {
         let h = 0.21 + 0.17 * abs(sin(a * 7))
-        ball(group, 0xfff2c5, edge * (r - 0.04) + SIMD3(0, -0.4, 0), .init(0.14, h, 0.14))
+        ball(group, 0xfff2c5, edge * (r - 0.04) + SIMD3(0, -0.4, 0), .init(0.14, h, 0.14), segments: 8)
       }
     }
-    let n = group.flattenedClone()
-    n.simdPosition = s.center.at(s.height)
-    land[index] = n
-    root.addChildNode(n)
+  }
+
+  /// Height of the ground, not counting pads.
+  private func ground(_ p: GroundPoint) -> Float {
+    surfaces.filter { $0.candy == nil && $0.contains(p) }.map(\.height).max() ?? 0
+  }
+
+  // Biscuits laid in the icing, like stepping stones across a lawn.
+  private func trail(_ points: [GroundPoint]) {
+    let biscuits = SCNNode()
+    for (a, b) in zip(points, points.dropFirst()) {
+      let length = simd_distance(a, b)
+      let angle = atan2(b.x - a.x, b.y - a.y)
+      for i in 0...Int(length / 1.15) {
+        let t = Float(i) * 1.15 / length
+        let side = 0.16 * sin(Float(i) * 2.4)
+        let p = a + (b - a) * t + GroundPoint(cos(angle), -sin(angle)) * side
+        let crumb = ball(
+          biscuits, i % 3 == 0 ? 0xf3c987 : 0xffe2a2, p.at(ground(p) + 0.006), .init(0.5, 0.03, 0.36), segments: 10)
+        crumb.simdEulerAngles.y = angle
+      }
+    }
+    biscuits.castsShadow = false
+    root.addChildNode(biscuits.flattenedClone())
   }
 
   private func bridge(_ s: IslandSurface) {
@@ -287,11 +333,13 @@ final class CandyIsland {
 
   // Set pieces of the windmill island.
   private func landmarks() {
-    // A walk-through biscuit arch on the west peninsula.
+    // A walk-through biscuit arch to the west meadow.
+    let gate = GroundPoint(-20, -5), size: Float = 1.7
+    let base = ground(gate)
     let arch = SCNNode()
     for side: Float in [-1, 1] {
       cylinder(arch, 0xd58644, 0.49, 2.34, .init(0, 1.17, side * 1.64))
-      solids.append((.init(-7.55, 5.35 + side * 1.64), 0.62, 2.6))
+      solids.append((gate + .init(0, side * 1.64 * size), 0.62 * size, base + 2.6 * size))
     }
     for i in 0...12 {
       let a = Float(i) * .pi / 12
@@ -300,11 +348,12 @@ final class CandyIsland {
       ball(arch, i % 2 == 0 ? 0xff85a5 : 0xfff3cc, p + SIMD3(0.41, 0, 0), .init(repeating: 0.21))
     }
     let biscuit = arch.flattenedClone()
-    biscuit.simdPosition = .init(-7.55, 0.12, 5.35)
+    biscuit.simdPosition = gate.at(base)
+    biscuit.simdScale = .init(repeating: size)
     root.addChildNode(biscuit)
-    scenery.append((biscuit, 1.15))
+    scenery.append((biscuit, 1.15 * size))
 
-    // Round lollipops mark the two approaches to the summit.
+    // Round lollipops mark the foot of the mountain road.
     for side: Float in [-1, 1] {
       let post = SCNNode()
       cylinder(post, 0xffefd9, 0.072, 1.48, .init(0, 0.74, 0))
@@ -317,22 +366,12 @@ final class CandyIsland {
           .init(0.063, 0.063, 0.047))
       }
       let marker = post.flattenedClone()
-      marker.simdPosition = .init(side * 1.95, 1.85, -1.82)
+      let p = GroundPoint(2.4 + side * 2.6, -26.6)
+      marker.simdPosition = p.at(ground(p))
+      marker.simdScale = .init(repeating: 1.5)
       root.addChildNode(marker)
       scenery.append((marker, 0.43))
     }
-
-    // Paths fan out from the first spring.
-    let crumbs = SCNNode()
-    for i in -7...7 where abs(i) > 1 {
-      ball(
-        crumbs, 0xffe2a2, .init(Float(i) * 0.76, 0.004, 5.65 + 0.1 * cos(Float(i))),
-        .init(0.29, 0.015, 0.36))
-    }
-    for i in 0..<4 {
-      ball(crumbs, 0xffe2a2, .init(0, 0.008, 7.86 + Float(i) * 0.74), .init(0.47, 0.021, 0.26))
-    }
-    root.addChildNode(crumbs.flattenedClone())
   }
 
   private func windmill() {
@@ -433,6 +472,7 @@ final class CandyIsland {
     horizon.isHidden = true
     for (object, _) in scenery { object.opacity = 1 }
     for object in land.values { object.opacity = 1 }
+    for (node, _) in garnishes { node.isHidden = false }
     for object in soft.values { object.opacity = 1 }
   }
 
@@ -452,6 +492,10 @@ final class CandyIsland {
 
   func updateObstructions(from eye: SIMD3<Float>, to hero: SIMD3<Float>) {
     horizon.isHidden = false
+    // The weather travels with the rider instead of covering the whole map.
+    flurry.simdPosition.x = hero.x
+    flurry.simdPosition.z = hero.z - 8
+    if stage.theme.weather == .snow { flurry.simdPosition.y = hero.y + 16 }
     let line = eye - hero
     let length = simd_length_squared(line)
     for (node, r) in scenery {
@@ -461,6 +505,11 @@ final class CandyIsland {
       node.opacity =
         t > 0 && t < 1 && abs(closest.y) < 2.4
           && simd_length(GroundPoint(closest.x, closest.z)) < r + 0.5 ? 0.18 : 1
+    }
+    for (node, key) in garnishes {
+      let s = surfaces[key]
+      node.isHidden =
+        simd_distance(s.center, .init(eye.x, eye.z)) - s.radius > 30 || land[key]?.opacity != 1
     }
     // Fade foreground tiers and floating platforms without tilting the view.
     for (i, s) in surfaces.enumerated() {
@@ -618,7 +667,7 @@ extension CandyIsland {
       p.particleColor = tint(snow ? 0xffffff : 0xffb45a)
       p.particleSize = snow ? 0.07 : 0.055
       p.particleSizeVariation = 0.03
-      p.birthRate = snow ? 150 : 60
+      p.birthRate = snow ? 170 : 70
       p.particleLifeSpan = 9
       p.warmupDuration = 9
       p.particleVelocity = snow ? 1.9 : 1.1
@@ -627,12 +676,11 @@ extension CandyIsland {
       p.spreadingAngle = 14
       p.isLightingEnabled = false
       p.emitterShape = SCNBox(
-        width: CGFloat(extent) * 2, height: 1, length: CGFloat(extent) * 2, chamferRadius: 0)
+        width: 54, height: 1, length: 54, chamferRadius: 0)
       p.birthLocation = .volume
-      let source = SCNNode()
-      source.simdPosition = mapCenter.at(snow ? 18 : -1)
-      source.addParticleSystem(p)
-      backdrop.addChildNode(source)
+      flurry.simdPosition = spawn.at(snow ? 18 : -1)
+      flurry.addParticleSystem(p)
+      backdrop.addChildNode(flurry)
     }
   }
 }

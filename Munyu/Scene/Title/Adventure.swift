@@ -62,7 +62,13 @@ final class IslandView: SCNView {
   private var y: Float = 0, velocityY: Float = 0, heading: Float = .pi
   private var cameraHeight: Float = 0
   private var arenaWeight: Float = 0
-  private var checkpoint = 0
+  /// The last firm ground the rider stood on, away from its edge.
+  private var checkpoint: (surface: Int, point: GroundPoint)?
+  /// A long run on cake builds up speed.
+  private var stride = IslandView.pace
+  static let pace: Float = 5.65, sprint: Float = 8.2
+  /// Eases the rider over a step instead of jerking up or down.
+  private var stepEase: Float = 0
   /// Seconds since the rider began a press in midair.
   private var slam: Float?
   private var chain = JumpChain()
@@ -107,7 +113,8 @@ final class IslandView: SCNView {
   private let replay = UIButton(type: .system)
   private let radar = UIView(),
     pointer = UIImageView(image: UIImage(systemName: "location.north.fill"))
-  private var markers = [UIView]()
+  private var markers = [UIView](), foeDots = [UIView]()
+  private static let haze: (near: CGFloat, far: CGFloat, limit: Double) = (34, 140, 200)
   private let ink = tint(0x413551)
   var toggleSound: (() -> Void)?
   var stairs: (() -> Void)?
@@ -133,8 +140,8 @@ final class IslandView: SCNView {
     Bakery.light(space)
     space.background.contents = theme.backdrop
     space.fogColor = tint(theme.haze)
-    space.fogStartDistance = 23
-    space.fogEndDistance = 59
+    space.fogStartDistance = Self.haze.near
+    space.fogEndDistance = Self.haze.far
     let root = space.rootNode
     root.addChildNode(world.root)
     strand.isHidden = true
@@ -171,7 +178,7 @@ final class IslandView: SCNView {
         light.shadowSampleCount = 6
         light.shadowBias = 0.035
         light.automaticallyAdjustsShadowProjection = true
-        light.maximumShadowDistance = 23
+        light.maximumShadowDistance = 30
       }
       sun.light = light
       sun.position = SCNVector3(-4, 8, 5)
@@ -187,8 +194,8 @@ final class IslandView: SCNView {
     rim.look(at: SCNVector3Zero)
     root.addChildNode(rim)
     cameraNode.camera = SCNCamera()
-    cameraNode.camera?.zNear = 0.08
-    cameraNode.camera?.zFar = 90
+    cameraNode.camera?.zNear = 0.2
+    cameraNode.camera?.zFar = Self.haze.limit
     root.addChildNode(cameraNode)
     pointOfView = cameraNode
     position = world.spawn
@@ -366,7 +373,7 @@ final class IslandView: SCNView {
         configureMenu()
       },
       UIAction(title: "スタート地点に戻る", image: UIImage(systemName: "arrow.uturn.backward")) { [weak self] _ in
-        self?.respawn(0)
+        self?.respawn()
       },
       UIAction(title: "階段で遊ぶ", image: UIImage(systemName: "stairs")) { [weak self] _ in
         self?.stairs?()
@@ -397,6 +404,15 @@ final class IslandView: SCNView {
       patch.center = mapPoint(s.center)
       patch.backgroundColor = UIColor.white.withAlphaComponent(s.candy != nil ? 0.7 : 0.32)
       radar.addSubview(patch)
+    }
+    // Wide land would make the last enemy hard to find.
+    for spot in stage.foes {
+      let dot = UIView(frame: CGRect(x: 0, y: 0, width: 4, height: 4))
+      dot.layer.cornerRadius = 2
+      dot.backgroundColor = tint(0xff4d6d)
+      dot.center = mapPoint(spot.center)
+      radar.addSubview(dot)
+      foeDots.append(dot)
     }
     for key in world.dropSpots + (stage.isCourse ? [stage.summit] : []) {
       let marker = UIView(frame: CGRect(x: 0, y: 0, width: 8, height: 8))
@@ -501,9 +517,9 @@ final class IslandView: SCNView {
     jump.isHidden = overview
     recenter.isHidden = overview
     radar.accessibilityLabel = overview ? "冒険に戻る" : "島を見渡す"
-    scene?.fogStartDistance = overview ? 105 * max(1, CGFloat(world.extent) / 31) : 23
-    scene?.fogEndDistance = overview ? 145 * max(1, CGFloat(world.extent) / 31) : 59
-    cameraNode.camera?.zFar = overview ? 260 : 90
+    scene?.fogStartDistance = overview ? 105 * max(1, CGFloat(world.extent) / 31) : Self.haze.near
+    scene?.fogEndDistance = overview ? 145 * max(1, CGFloat(world.extent) / 31) : Self.haze.far
+    cameraNode.camera?.zFar = overview ? 260 * max(1, Double(world.extent) / 31) : Self.haze.limit
     updateProjection()
     if overview {
       world.showOverview()
@@ -622,6 +638,7 @@ final class IslandView: SCNView {
     let defaults = UserDefaults.standard
     var mask = 0
     for (i, guardNode) in enemies.enumerated() where guardNode.defeated { mask |= 1 << i }
+    for (dot, foe) in zip(foeDots, enemies) { dot.isHidden = foe.defeated }
     defaults.set(mask, forKey: key("Guards"))
     defaults.set(lives, forKey: key("Lives"))
     defaults.set(outcome == .victory ? 0 : boss.health, forKey: key("King"))
@@ -696,18 +713,21 @@ final class IslandView: SCNView {
     for enemy in enemies { enemy.reset(remaining: .max) }
     updateCombat()
     updateProgress()
-    respawn(0)
+    respawn()
     say("もう一度、金のしずくを探そう")
   }
 
-  private func respawn(_ key: Int) {
+  /// Returns to the given ground, or to the start of the course.
+  private func respawn(at safe: (surface: Int, point: GroundPoint)? = nil) {
     if overview { toggleMap() }
     pauseInput()
     guard !complete else { return }
     tipUntil = 0
-    checkpoint = key
-    position = key == 0 ? world.spawn : world.surfaces[key].center
-    position += stage.returns[key] ?? .zero
+    checkpoint = safe
+    let key = safe?.surface ?? 0
+    position = safe?.point ?? world.spawn
+    stride = Self.pace
+    stepEase = 0
     floorID = key
     lastSurface = key
     stickyStart = nil
@@ -723,7 +743,7 @@ final class IslandView: SCNView {
     slam = nil
     resetTricks()
     bufferedUntil = -10
-    grace = key == 0 ? 0 : 1.3
+    grace = safe == nil ? 0 : 1.3
     lastSafeTime = CACurrentMediaTime()
     landed = lastSafeTime
   }
@@ -974,7 +994,6 @@ final class IslandView: SCNView {
     wall = WallHold()
     kickDrift = 0
     flip = nil
-    if s.candy == nil && !s.bridge { checkpoint = key }
     if let lesson = stage.lessons[key] { say(lesson, seconds: 5) }
     guard let candy = s.candy else {
       fx.play(0, 0)
@@ -1028,11 +1047,17 @@ final class IslandView: SCNView {
     let direction = orbit.direction
     // A quick tap between chained jumps keeps the run going.
     let rolling = held.map { chain.continues(pressed: $0, at: now, landed: landed) } ?? true
-    let speed: Float = rolling && slam == nil ? 5.65 : 0
+    let running = rolling && slam == nil && orbit.speed > 0.85
     let onCake = floorID.map { world.surfaces[$0].candy == nil } ?? false
     let acceleration: Float =
       kickDrift > 0 ? 0.8 : floorID == nil ? 10 : onCake ? stage.grip : 18
     kickDrift = max(0, kickDrift - dt)
+    if onCake && running {
+      stride = min(Self.sprint, stride + dt * 1.9)
+    } else if !running || floorID != nil {
+      stride = max(Self.pace, stride - dt * 9)
+    }
+    let speed: Float = rolling && slam == nil ? stride : 0
     velocity += (direction * speed - velocity) * min(1, dt * acceleration)
     if simd_length_squared(direction) > 0.01 && kickDrift == 0 {
       let turn = atan2(direction.x, direction.y) - heading
@@ -1075,10 +1100,10 @@ final class IslandView: SCNView {
     // Sweep down through the highest floor underfoot. Raised tiers also act
     // as walls until the jump clears their lip.
     var support: Int?
-    let stepUp: Float = floorID == nil ? 0.04 : 0.65
+    let stepUp: Float = floorID != nil ? 0.65 : velocityY < 0 ? 0.25 : 0.04
     for (id, s) in world.surfaces.enumerated() where s.height > y + stepUp {
       // Keep the rider's belly out of the cake while airborne.
-      let belly: Float = floorID == nil && s.candy == nil ? 0.26 : 0
+      let belly: Float = floorID == nil && s.candy == nil && s.height > y + 0.65 ? 0.26 : 0
       guard !s.bridge && s.contains(next, margin: belly) else { continue }
       let delta = next - s.center
       let distance = simd_length(delta)
@@ -1093,6 +1118,18 @@ final class IslandView: SCNView {
       support = id
     }
     let previousY = y
+    // Walk down a step as smoothly as up.
+    if let here = floorID, let key = support, key != here, world.surfaces[key].candy == nil {
+      let height = world.surfaces[key].height
+      if abs(height - y) <= 0.65 {
+        stepEase += y - height
+        y = height
+        floorID = key
+        lastSurface = key
+        if let lesson = stage.lessons[key] { say(lesson, seconds: 5) }
+      }
+    }
+    stepEase *= exp(-dt * 13)
     velocityY -= stage.gravity * dt
     if slam == nil && wall.slides(at: now) { velocityY = max(velocityY, -WallHold.slide) }
     if let time = slam {
@@ -1108,6 +1145,10 @@ final class IslandView: SCNView {
       velocityY = 0
       y = world.surfaces[key].height
       lastSafeTime = now
+      let s = world.surfaces[key]
+      if s.candy == nil && !s.bridge && firmGround(around: position, at: s.height) {
+        checkpoint = (key, position)
+      }
       if arrived {
         land(on: key, at: now)
         if slam != nil { finishSlam(on: key, at: now) }
@@ -1133,8 +1174,8 @@ final class IslandView: SCNView {
           return
         }
       }
-      respawn(checkpoint)
-      say(stage.scalding ? "あちち！ チョコの海はハートが減るよ" : "着地した広場から、もう一度！")
+      respawn(at: checkpoint)
+      say(stage.scalding ? "あちち！ チョコの海はハートが減るよ" : "落ちた場所の近くから、もう一度！")
     }
     shadow.isHidden = support == nil
     if let key = support {
@@ -1145,9 +1186,24 @@ final class IslandView: SCNView {
     }
   }
 
+  /// Whether cake continues on every side, across the seams between meadows.
+  private func firmGround(around p: GroundPoint, at height: Float) -> Bool {
+    [GroundPoint(1, 0), .init(-1, 0), .init(0, 1), .init(0, -1)].allSatisfy { side in
+      world.surfaces.contains {
+        $0.candy == nil && abs($0.height - height) <= 0.65 && $0.contains(p + side)
+      }
+    }
+  }
+
   private func touchWall(_ id: Int, _ normal: GroundPoint, _ now: Double) {
     // Only a rider heading into the wall holds on to it.
     guard floorID == nil, slam == nil, simd_dot(velocity, normal) < -1.2 else { return }
+    // The low steps of a hill are not walls.
+    if id >= 0 {
+      let floor = world.surfaces.filter { $0.contains(position) && $0.height <= y + 0.04 }
+        .map(\.height).max() ?? -1.28
+      guard world.surfaces[id].height - floor > 1.2 else { return }
+    }
     wall.touch(id, normal: normal, at: now)
     kickDrift = 0
     if wall.slides(at: now) && velocityY < 0 {
@@ -1216,7 +1272,7 @@ final class IslandView: SCNView {
       walk = 0
     }
     let step = gait * abs(sin(walk))
-    hero.simdPosition = position.at(y - sink + 0.19 * step)
+    hero.simdPosition = position.at(y - sink + 0.19 * step + stepEase)
     hero.simdEulerAngles = .init(
       0.075 * gait, heading + 2 * .pi * min(1, (slam ?? 0) / 0.14), gait * 0.065 * sin(walk))
     if let t = flip {
@@ -1255,8 +1311,8 @@ final class IslandView: SCNView {
     if overview {
       let aspect = Float(bounds.width / max(1, bounds.height))
       let distance = max(60, 68 / max(aspect, 0.48))
-        * max(0.5, (world.extent + world.arena.height * 0.4) / 31)
-      let target = world.mapCenter.at(3.2)
+        * max(0.5, (world.extent + world.arena.height * 0.55) / 31)
+      let target = (world.mapCenter + GroundPoint(0, world.extent * 0.07)).at(3.2)
       cameraNode.simdPosition = target + simd_normalize(SIMD3<Float>(2.6, 9.3, 7.45)) * distance
       cameraNode.simdLook(at: target)
       return
@@ -1277,10 +1333,10 @@ final class IslandView: SCNView {
     arenaWeight += (targetWeight - arenaWeight) * (1 - exp(-dt * 4.5))
     let delta = world.finish - position
     let along = simd_dot(delta, back)
-    let extra = max(0, 6.05 + along)
+    let extra = max(0, 5.2 + along)
     let offset = (delta - back * along) * 0.36 + back * extra
-    let eye = (position + back * 8.6 + offset * arenaWeight).at(
-      cameraHeight + 4.8 + 0.45 * arenaWeight)
+    let eye = (position + back * 10.2 + offset * arenaWeight).at(
+      cameraHeight + 5.5 + 0.45 * arenaWeight)
     cameraNode.simdPosition = eye
     cameraNode.simdOrientation = simd_quatf(angle: orbit.yaw, axis: SIMD3(0, 1, 0))
     world.updateObstructions(from: eye, to: position.at(y + 0.95))

@@ -217,7 +217,7 @@ extension Skin {
 }
 
 extension Bakery {
-  static func cake(on group: SCNNode, radius: Float, icing: Int, index: Int) {
+  static func cake(on group: SCNNode, radius: Float, icing: Int, index: Int, toppings: Bool = true) {
     let top = rgb(icing)
     var glaze = Skin(.icing)
     let count = Int(radius * 5.4)
@@ -236,6 +236,7 @@ extension Bakery {
       return (ring(radius + radial, y - drip * max(0, 1 - Float(i) / 4), a), c)
     }
     glaze.mount(on: group)
+    guard toppings else { return }
     var whipped = Skin(.cream)
     var berries = Skin(.berry)
     let slices = Int(radius * 3.75)
