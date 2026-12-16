@@ -22,102 +22,22 @@ extension SCNNode {
     node.simdScale = size
     return node
   }
-
-  fileprivate func cylinder(_ color: Int, from a: SIMD3<Float>, to b: SIMD3<Float>, radius: CGFloat)
-  {
-    let delta = b - a
-    let shape = SCNCylinder(radius: radius, height: CGFloat(simd_length(delta)))
-    shape.radialSegmentCount = 12
-    let node = part(shape, color, (a + b) / 2)
-    node.simdOrientation = simd_quatf(from: SIMD3(0, 1, 0), to: simd_normalize(delta))
-  }
 }
 
 final class PogoRider {
-  let node = SCNNode()
-  private let rider = SCNNode(), head = SCNNode(), coil = SCNNode()
-  private var ears = [SCNNode](), eyes = [SCNNode]()
-  private let cream = 0xfff8e8, coral = 0xee375b, cocoa = 0x482539, mint = 0x24bdac
+  let node: SCNNode
+  private let rider, head, coil: SCNNode
+  private let ears, eyes: [SCNNode]
 
   init() {
-    node.addChildNode(rider)
-    rider.addChildNode(head)
-    makeFace()
-    makePogo()
+    let model = ModelLibrary.load("Characters/Munyu")
+    node = model
+    rider = model.modelPart("Rider")
+    head = model.modelPart("Head")
+    coil = model.modelPart("Coil")
+    ears = [model.modelPart("EarL"), model.modelPart("EarR")]
+    eyes = [model.modelPart("EyeL"), model.modelPart("EyeR")]
     pose(compression: 0, speed: 0, time: 0)
-  }
-
-  private func makeFace() {
-    head.simdPosition = .init(0, 0.93, -0.105)
-    Bakery.hood(on: head)
-    head.oval(0xffbbc0, .init(0, -0.025, 0.31), .init(0.595, 0.478, 0.352))
-    Bakery.mallow(on: head, face: true)
-    for side: Float in [-1, 1] {
-      let ear = SCNNode()
-      ear.simdPosition = .init(side * 0.315, 0.407, -0.04)
-      ear.oval(cream, .init(0, 0.221, 0), .init(0.139, 0.322, 0.118))
-      ear.oval(0xff9faa, .init(0, 0.262, 0.078), .init(0.076, 0.215, 0.046))
-      head.addChildNode(ear)
-      ears.append(ear)
-      let eye = SCNNode()
-      eye.simdPosition = .init(side * 0.222, 0.015, 0.682)
-      eye.oval(cocoa, .zero, .init(0.067, 0.092, 0.037))
-      eye.oval(0xffffff, .init(-0.013, 0.03, 0.033), .init(repeating: 0.021))
-      head.addChildNode(eye)
-      eyes.append(eye)
-      eye.oval(0xffd3bb, .init(0.02, -0.041, 0.03), .init(repeating: 0.01))
-      head.oval(cocoa, .init(side * 0.033, -0.091, 0.702), .init(0.044, 0.014, 0.012))
-        .simdEulerAngles.z = side * 0.38
-    }
-    head.oval(0x479e54, .init(0, 0.612, 0), .init(0.043, 0.122, 0.04))
-      .simdEulerAngles.z = -0.25
-    head.oval(0xcc6171, .init(0, -0.046, 0.709), .init(0.038, 0.026, 0.021))
-    // A daisy pinned to one side of the strawberry hood.
-    for i in 0..<5 {
-      let a = Float(i) * 2 * .pi / 5
-      head.oval(
-        0xfffbea, .init(0.411 + 0.087 * sin(a), 0.32 + 0.087 * cos(a), 0.456),
-        .init(repeating: 0.065))
-    }
-    head.oval(0xffb530, .init(0.411, 0.32, 0.512), .init(repeating: 0.064))
-  }
-
-  private func makePogo() {
-    node.oval(0x34506a, .init(0, 0.083, 0), .init(0.18, 0.093, 0.18))
-    node.cylinder(mint, from: .init(0, 0.085, 0), to: .init(0, 0.177, 0), radius: 0.154)
-    node.addChildNode(coil)
-    coil.simdPosition.y = 0.147
-    coil.cylinder(0x536b86, from: .zero, to: .init(0, 1, 0), radius: 0.052)
-    // A helical steel spring. Build at its resting length, then shorten the
-    // whole assembly with the plunger when the player presses or lands.
-    let spring = SCNNode()
-    var last = SIMD3<Float>(0.12, 0, 0)
-    for i in 1...48 {
-      let t = Float(i) / 48
-      let a = 6 * Float.pi * t
-      let p = SIMD3<Float>(0.12 * cos(a), 0.36 * t, 0.12 * sin(a))
-      spring.cylinder(0xffbd34, from: last, to: p, radius: 0.028)
-      last = p
-    }
-    let helix = spring.flattenedClone()
-    Bakery.metal(helix, gold: true)
-    helix.simdScale.y = 1 / 0.36
-    coil.addChildNode(helix)
-    rider.part(SCNBox(width: 0.85, height: 0.103, length: 0.26, chamferRadius: 0.049), mint, .zero)
-    Bakery.mallow(on: rider, face: false)
-    rider.oval(mint, .init(0, 0.502, -0.134), .init(0.403, 0.113, 0.361))
-    rider.oval(0x179883, .init(0.216, 0.36, -0.415), .init(0.077, 0.213, 0.074)).simdEulerAngles.z =
-      0.61
-    rider.oval(cream, .init(0, 0.221, -0.422), .init(repeating: 0.132))
-    rider.cylinder(0xffad27, from: .init(0, 0, 0), to: .init(0, 0.421, 0.382), radius: 0.065)
-    rider.cylinder(
-      mint, from: .init(-0.48, 0.421, 0.382), to: .init(0.48, 0.421, 0.382), radius: 0.055)
-    for side: Float in [-1, 1] {
-      rider.oval(coral, .init(side * 0.499, 0.421, 0.382), .init(0.05, 0.076, 0.077))
-      rider.oval(cream, .init(side * 0.294, 0.41, 0.213), .init(0.101, 0.107, 0.23))
-      rider.oval(cream, .init(side * 0.294, 0.409, 0.383), .init(repeating: 0.116))
-      rider.oval(0xffb849, .init(side * 0.244, 0.139, 0.013), .init(0.151, 0.114, 0.204))
-    }
   }
 
   func tumble() {
@@ -141,7 +61,7 @@ final class PogoRider {
   func pose(compression: Float, speed: Float, time: Float) {
     let amount = min(1, max(-0.28, compression))
     let length = 0.36 - amount * 0.263
-    coil.simdScale.y = length
+    coil.simdScale.y = length / 0.36
     rider.simdPosition.y = 0.147 + length
     let stretch = 1 - amount * 0.32
     rider.simdScale = .init(1 / sqrt(stretch), stretch, 1 / sqrt(stretch))
@@ -202,124 +122,24 @@ final class IronGuard {
     body.simdScale = .init(repeating: scale)
     let shadow = node.oval(0x483457, .init(0, 0.016, 0), .init(0.64 * scale, 0.01, 0.52 * scale))
     shadow.opacity = 0.21
-    let lidHeight: Float = king ? 0.99 : 0.84
-    lid = body.part(
-      SCNBox(width: 0.84, height: 0.1, length: 0.75, chamferRadius: 0.025),
-      0xffce46, .init(0, lidHeight, 0))
-    Bakery.metal(lid, gold: true)
-    let inset = lid.part(SCNCylinder(radius: 0.282, height: 0.012), 0xb96818, .init(0, 0.051, 0))
-    Bakery.metal(inset, gold: true)
-    let key = lid.part(SCNCylinder(radius: 0.249, height: 0.031), 0xffd961, .init(0, 0.068, 0))
-    Bakery.metal(key, gold: true)
-    for side: Float in [-1, 1] {
-      let chevron = lid.part(
-        SCNBox(width: 0.167, height: 0.009, length: 0.054, chamferRadius: 0.004),
-        0xfff6ca, .init(0.072 * side, 0.085, 0))
-      chevron.simdEulerAngles.y = side * 0.54
-    }
-    buildArmor()
+    let armor = ModelLibrary.load(king ? "Enemies/King" : "Enemies/Guard")
+    lid = armor.modelPart("P_Lid_Brass")
+    lid.localPaint()?.emission.contents = tint(0x593500)
     if king {
-      buildCharge()
-    } else {
-      // Each small patrol moves as one rigid unit. Batch its stationary pieces.
-      let armor = body.flattenedClone()
-      body.childNodes.forEach { $0.removeFromParentNode() }
       body.addChildNode(armor)
-    }
-    node.simdPosition = center.at(height)
-  }
-
-  @discardableResult
-  private func plate(
-    _ color: Int, _ p: SIMD3<Float>, _ size: SIMD3<Float>, bevel: CGFloat = 0.025,
-    on parent: SCNNode? = nil
-  )
-    -> SCNNode
-  {
-    let box = SCNBox(
-      width: CGFloat(size.x), height: CGFloat(size.y), length: CGFloat(size.z), chamferRadius: bevel
-    )
-    let n = (parent ?? body).part(box, color, p)
-    n.geometry?.firstMaterial?.specular.contents = tint(0xbac5dc)
-    n.geometry?.firstMaterial?.shininess = 0.72
-    if color != 0xff733a && color != 0xff366a && color != 0x202039 {
-      Bakery.metal(n, gold: color == 0xffb339 || color == 0xffcb47 || color == 0xf49526)
-    }
-    return n
-  }
-
-  private func buildArmor() {
-    let steel = king ? 0x604484 : 0x536885
-    let trim = king ? 0xffb339 : 0xadc5d9
-    plate(steel, .init(0, 0.475, 0), .init(1.06, 0.68, 0.91), bevel: 0.092)
-    plate(0x202039, .init(0, 0.495, 0.443), .init(0.91, 0.32, 0.074))
-    plate(trim, .init(0, 0.74, 0), .init(1.095, 0.091, 0.953))
-    plate(0x2a2c43, .init(0, 0.173, 0), .init(0.95, 0.122, 0.847))
-    for sign: Float in [-1, 1] {
-      let eye = plate(
-        0xff733a, .init(sign * 0.199, 0.50, 0.489), .init(0.229, 0.08, 0.035), bevel: 0.009)
-      eye.simdEulerAngles.z = sign * 0.34
-      eye.geometry?.firstMaterial?.emission.contents = tint(0xe4470c)
-      plate(0x303348, .init(sign * 0.321, 0.094, 0), .init(0.321, 0.173, 0.728))
-      plate(trim, .init(sign * 0.521, 0.408, 0), .init(0.105, 0.38, 0.62))
-      for j in -1...1 {
-        let slot = plate(
-          0x1b1e37, .init(sign * 0.579, 0.406 + Float(j) * 0.077, 0),
-          .init(0.016, 0.029, 0.159), bevel: 0.006)
-        slot.simdEulerAngles.x = 0.16
-      }
-      for z: Float in [-0.205, 0.205] {
-        body.cylinder(
-          0x445274, from: .init(sign * 0.57, 0.42, z), to: .init(sign * 0.60, 0.42, z),
-          radius: 0.059
-        )
-      }
-      // Recessed corner rivets, inset tread and the brushed rim of the visor.
-      for y: Float in [0.26, 0.675] {
-        body.cylinder(
-          trim, from: .init(sign * 0.416, y, 0.445), to: .init(sign * 0.416, y, 0.469),
-          radius: 0.033)
-      }
-      plate(0x121c37, .init(sign * 0.329, 0.095, 0.367), .init(0.235, 0.043, 0.012), bevel: 0.004)
-      plate(trim, .init(sign * 0.205, 0.63, 0.49), .init(0.449, 0.034, 0.044), bevel: 0.009)
-        .simdEulerAngles.z = sign * 0.18
-      if king {
-        let fist = SCNNode()
-        body.addChildNode(fist)
-        fists.append(fist)
-        fist.simdPosition = .init(sign * 0.68, 0.355, 0)
-        plate(0x372748, .zero, .init(0.329, 0.426, 0.64), bevel: 0.073, on: fist)
-        plate(trim, .init(0, 0, 0.147), .init(0.359, 0.47, 0.12), bevel: 0.038, on: fist)
-        for k in -1...1 {
-          plate(steel, .init(Float(k) * 0.105, 0, 0.324), .init(0.098, 0.32, 0.087), on: fist)
-        }
-        fist.cylinder(
-          0xffcf65, from: .init(sign * 0.15, 0, -0.09), to: .init(sign * 0.197, 0, -0.09),
-          radius: 0.105)
-        plate(0xf49526, .init(sign * 0.365, 0.902, 0), .init(0.091, 0.29, 0.68))
-      }
-    }
-    if king {
-      plate(0xe88531, .init(0, 0.828, 0), .init(0.78, 0.158, 0.687))
-      for i in -1...1 {
-        let x = Float(i) * 0.314
-        let point = plate(0xffcb47, .init(x, 0.926, 0.361), .init(0.224, 0.224, 0.105))
-        point.simdEulerAngles.z = .pi / 4
-        let jewel = plate(0xff366a, .init(x, 0.92, 0.424), .init(0.098, 0.098, 0.032), bevel: 0.01)
-        jewel.simdEulerAngles.z = .pi / 4
-        plates.append(jewel)
-      }
+      fists = [armor.modelPart("FistL"), armor.modelPart("FistR")]
+      plates = (0..<3).map { armor.modelPart("Jewel" + String($0)) }
       warning.geometry = SCNTorus(ringRadius: 1.36, pipeRadius: 0.052)
       warning.geometry?.firstMaterial?.diffuse.contents = tint(0xff4829)
       warning.geometry?.firstMaterial?.emission.contents = tint(0xfb3318)
       warning.simdPosition.y = 0.062
       warning.isHidden = true
       node.addChildNode(warning)
+      buildCharge()
+    } else {
+      body.addChildNode(armor.flattenedClone())
     }
-    for i in -1...1 {
-      plate(trim, .init(Float(i) * 0.113, 0.255, 0.457), .init(0.055, 0.082, 0.031), bevel: 0.008)
-    }
-    lid.geometry?.firstMaterial?.emission.contents = tint(0x593500)
+    node.simdPosition = center.at(height)
   }
 
   func patrol(_ time: Float) {
@@ -485,6 +305,12 @@ final class IronGuard {
         .repeat(
           .sequence([.fadeOpacity(to: 0.39, duration: 0.085), .fadeIn(duration: 0.085)]), count: 3))
     }
+  }
+
+  /// Breaks off a charge and waits where it stands.
+  func calm() {
+    guard !defeated else { return }
+    rest(1.35)
   }
 
   func reset(remaining: Int) {

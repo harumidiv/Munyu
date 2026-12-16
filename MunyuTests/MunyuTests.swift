@@ -196,7 +196,7 @@ final class StageTests: XCTestCase {
                 XCTAssertTrue(stage.surfaces[t.surface].contains(.init(t.x, t.z), margin: -0.5), "\(stage.id) tree \(t.x) \(t.z)")
             }
             for key in stage.movers.keys { XCTAssertNotNil(stage.surfaces[key].candy) }
-            // Nothing solid may stand where the rider starts or a star waits.
+            // Nothing solid may stand where the rider starts or a berry waits.
             let open = [stage.spawn] + (stage.drops + [stage.summit]).map { stage.surfaces[$0].center }
             for p in open {
                 for t in stage.trees { XCTAssertGreaterThan(simd_distance(p, .init(t.x, t.z)), 1.1, "\(stage.id) \(p)") }
@@ -209,7 +209,31 @@ final class StageTests: XCTestCase {
         }
     }
 
-    func testEnoughStarsForEveryPainting() {
+    func testCourseObjectivesMatchTheirTerrain() {
+        for stage in Stage.courses {
+            XCTAssertEqual(Set(stage.drops).count, 5)
+            XCTAssertFalse(stage.drops.contains(stage.summit))
+            for key in stage.drops {
+                let surface = stage.surfaces[key]
+                XCTAssertNil(stage.movers[key], "Markers are fixed to the terrain")
+                switch stage.id {
+                case .jelly:
+                    guard case .jelly = surface.candy else { XCTFail("Missing landing pad"); continue }
+                case .chocolate:
+                    XCTAssertEqual(surface.candy, .wax)
+                case .ice:
+                    XCTAssertGreaterThan(surface.height, stage.surfaces[stage.summit].height)
+                    XCTAssertGreaterThan(surface.radius, 2.35)
+                case .night:
+                    XCTAssertNil(surface.candy)
+                    XCTAssertLessThan(stage.gravity, Stage.island.gravity)
+                default: break
+                }
+            }
+        }
+    }
+
+    func testEnoughBerriesForEveryPainting() {
         let shown = Stage.hub.paintings.map(\.stage)
         XCTAssertEqual(Set(shown), Set(Stage.courses.map(\.id)))
         var available = 0
@@ -219,27 +243,30 @@ final class StageTests: XCTestCase {
         }
     }
 
-    func testStarsAreCountedOnce() {
+    func testBerriesAreCountedOnce() {
         let store = UserDefaults(suiteName: "StageTests")!
         store.removePersistentDomain(forName: "StageTests")
-        XCTAssertEqual(StarBook.opening(in: store), .hub)
-        XCTAssertTrue(StarBook.award(.foes, .ice, in: store))
-        XCTAssertFalse(StarBook.award(.foes, .ice, in: store))
-        XCTAssertTrue(StarBook.award(.goal, .island, in: store))
-        XCTAssertEqual(StarBook.total(in: store), 2)
-        XCTAssertEqual(StarBook.row(.ice, in: store), "☆★☆")
+        XCTAssertEqual(BerryBook.opening(in: store), .hub)
+        XCTAssertTrue(BerryBook.award(.foes, .ice, in: store))
+        XCTAssertFalse(BerryBook.award(.foes, .ice, in: store))
+        XCTAssertTrue(BerryBook.award(.goal, .island, in: store))
+        XCTAssertEqual(BerryBook.total(in: store), 2)
+        XCTAssertEqual(BerryBook.row(.ice, in: store), "○🍓○")
         store.removePersistentDomain(forName: "StageTests")
     }
 
     func testOldRunsCarryOver() {
         let store = UserDefaults(suiteName: "StageTests")!
         store.removePersistentDomain(forName: "StageTests")
+        store.set(0b101, forKey: "stars.night")
+        XCTAssertEqual(BerryBook.row(.night, in: store), "🍓○🍓")
+        XCTAssertEqual(BerryBook.total(in: store), 2)
         store.set(3, forKey: "islandDew")
         store.set(3, forKey: "islandKing")
-        XCTAssertEqual(StarBook.opening(in: store), .island)
+        XCTAssertEqual(BerryBook.opening(in: store), .island)
         store.set(0, forKey: "islandKing")
-        XCTAssertEqual(StarBook.opening(in: store), .hub)
-        XCTAssertTrue(StarBook.has(.goal, .island, in: store))
+        XCTAssertEqual(BerryBook.opening(in: store), .hub)
+        XCTAssertTrue(BerryBook.has(.goal, .island, in: store))
         store.removePersistentDomain(forName: "StageTests")
     }
 }
@@ -281,4 +308,71 @@ final class JumpTrickTests: XCTestCase {
         wall.touch(1, normal: .init(1, 0), at: 3)
         XCTAssertEqual(wall.kick(at: 3), .init(1, 0))
     }
+}
+
+final class KingTests: XCTestCase {
+    func testKingStaysWhereThePlayerLeftIt() {
+        let king = IronGuard(center: .init(0, 0.4), path: .zero, height: 2, phase: 0, king: true)
+        var moved = false
+        for _ in 0..<900 {
+            king.confront(.init(4, 3), dt: 1.0 / 90)
+            if simd_distance(king.position, .init(0, 0.4)) > 1.5 { moved = true; break }
+        }
+        XCTAssertTrue(moved, "突進の途中")
+        king.strike(from: .init(4, 3))
+        let place = king.position
+        king.calm()
+        XCTAssertEqual(king.position, place)
+        XCTAssertEqual(king.health, 2)
+        for _ in 0..<60 { king.confront(.init(4, 3), dt: 1.0 / 90) }
+        XCTAssertEqual(king.position, place, "戻ってすぐには突進しない")
+    }
+}
+
+final class StoryTests: XCTestCase {
+  private var store: UserDefaults!
+
+  override func setUp() {
+    store = UserDefaults(suiteName: "StoryTests")
+    store.removePersistentDomain(forName: "StoryTests")
+  }
+  override func tearDown() { store.removePersistentDomain(forName: "StoryTests") }
+
+  func testOpeningComesFirstAndOnlyOnce() {
+    XCTAssertNil(Story.due(at: .island, in: store), "The castle tells the opening first")
+    XCTAssertEqual(Story.due(at: .hub, in: store)?.id, "opening")
+    Story.finish(Story.opening, in: store)
+    XCTAssertNil(Story.due(at: .hub, in: store))
+  }
+
+  func testEveryCourseExplainsItselfOnce() throws {
+    Story.finish(Story.opening, in: store)
+    for course in Stage.courses {
+      let tale = try XCTUnwrap(Story.due(at: course.id, in: store), course.name)
+      XCTAssertFalse(tale.beats.isEmpty)
+      Story.finish(tale, in: store)
+      XCTAssertNil(Story.due(at: course.id, in: store))
+      XCTAssertFalse(Story.aftermath(course.id).isEmpty)
+      XCTAssertEqual(Story.duel(course.id) != nil, course.goal == .king, course.name)
+    }
+  }
+
+  func testEndingsFollowTheKingAndTheLastBerry() {
+    Story.finish(Story.opening, in: store)
+    BerryBook.award(.goal, .night, in: store)
+    XCTAssertEqual(Story.due(at: .hub, in: store)?.id, "ending")
+    Story.finish(Story.ending, in: store)
+    XCTAssertNil(Story.due(at: .hub, in: store))
+    for course in Stage.courses {
+      for berry in BerryBook.Berry.allCases { BerryBook.award(berry, course.id, in: store) }
+    }
+    XCTAssertEqual(Story.due(at: .hub, in: store)?.id, "homecoming")
+    XCTAssertEqual(Story.colour(in: store), 1, accuracy: 0.001)
+  }
+
+  func testErrandNamesTheNextPainting() {
+    XCTAssertTrue(Story.errand(in: store).contains(Stage.jelly.name))
+    BerryBook.award(.goal, .island, in: store)
+    XCTAssertTrue(Story.errand(in: store).contains(Stage.ice.name))
+  }
 }

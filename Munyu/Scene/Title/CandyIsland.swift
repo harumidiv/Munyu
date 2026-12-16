@@ -40,9 +40,9 @@ final class CandyIsland {
   var soft = [Int: SCNNode]()
   var drops = [SCNNode]()
   var solids = [(center: GroundPoint, radius: Float, top: Float)]()
-  let goalStar = SCNNode(), secretStar = SCNNode()
-  private let wheel = SCNNode()
-  private let lock = SCNNode()
+  let goalBerry = SCNNode(), secretBerry = SCNNode()
+  private var wheel = SCNNode()
+  private var lock = SCNNode()
   private let backdrop = SCNNode()
   private let horizon = SCNNode()
   private let flurry = SCNNode()
@@ -79,24 +79,34 @@ final class CandyIsland {
     for path in stage.paths { trail(path) }
     if stage.id == .island { landmarks() }
     if stage.id == .hub { castle() }
-    if stage.goal == .king { windmill() }
-    for portal in stage.paintings { painting(portal) }
-    if let key = stage.secret, !StarBook.has(.secret, stage.id) {
-      addStar(secretStar, over: surfaces[key])
+    if stage.id == .island { windmill() }
+    if stage.id == .night {
+      let castle = ModelLibrary.load("Environment/Castle").flattenedClone()
+      castle.simdPosition = (finish + GroundPoint(0, -13)).at(arena.height - 1.6)
+      castle.simdScale = .init(repeating: 1.68)
+      root.addChildNode(castle)
+      scenery.append((castle, 6.1))
     }
-    if stage.goal == .star {
-      addStar(goalStar, over: arena)
-      goalStar.isHidden = true
+    for portal in stage.paintings { painting(portal) }
+    if let key = stage.secret, !BerryBook.has(.secret, stage.id) {
+      addBerry(secretBerry, over: surfaces[key])
+    }
+    if stage.goal == .berry {
+      addBerry(goalBerry, over: arena)
+      goalBerry.isHidden = true
     }
     for (i, key) in dropSpots.enumerated() {
       let s = surfaces[key]
-      let drop = makeDrop()
-      drop.simdPosition = s.center.at(s.height + 1.08)
+      let drop = marker(i)
+      drop.simdPosition = s.center.at(s.height)
+      if stage.id == .island || stage.id == .night {
+        drop.simdPosition.y += 1.08
+        drop.runAction(.repeatForever(.rotateBy(x: 0, y: 2 * .pi, z: 0, duration: 2.8)))
+        let lift = SCNAction.moveBy(x: 0, y: 0.20, z: 0, duration: 0.72 + Double(i) * 0.04)
+        lift.timingMode = .easeInEaseOut
+        drop.runAction(.repeatForever(.sequence([lift, lift.reversed()])))
+      }
       root.addChildNode(drop)
-      drop.runAction(.repeatForever(.rotateBy(x: 0, y: 2 * .pi, z: 0, duration: 2.8)))
-      let lift = SCNAction.moveBy(x: 0, y: 0.20, z: 0, duration: 0.72 + Double(i) * 0.04)
-      lift.timingMode = .easeInEaseOut
-      drop.runAction(.repeatForever(.sequence([lift, lift.reversed()])))
       drops.append(drop)
     }
   }
@@ -135,12 +145,6 @@ final class CandyIsland {
     return part(parent, geo, color, p)
   }
 
-  private func box(
-    _ parent: SCNNode, _ color: Int, _ w: CGFloat, _ h: CGFloat, _ d: CGFloat, _ p: SIMD3<Float>
-  ) {
-    part(parent, SCNBox(width: w, height: h, length: d, chamferRadius: 0.055), color, p)
-  }
-
   func depth(_ s: IslandSurface) -> Float {
     stage.floating ? min(2.2, s.height + 1.18) : s.height + 1.18
   }
@@ -148,6 +152,17 @@ final class CandyIsland {
   private func plateau(_ s: IslandSurface, _ index: Int) {
     let group = SCNNode()
     let r = s.radius
+    if stage.id != .hub && stage.id != .island {
+      terrain(group, s, index)
+      let patch = group.flattenedClone()
+      if stage.id == .jelly && s.height > 1 {
+        cascade(on: patch, surface: s, index: index)
+      }
+      patch.simdPosition = s.center.at(s.height)
+      land[index] = patch
+      root.addChildNode(patch)
+      return
+    }
     let grass =
       stage.id == .island
       ? [
@@ -246,6 +261,17 @@ final class CandyIsland {
         let t = Float(i) * 1.15 / length
         let side = 0.16 * sin(Float(i) * 2.4)
         let p = a + (b - a) * t + GroundPoint(cos(angle), -sin(angle)) * side
+        if stage.id == .ice {
+          if i == 2 {
+            for side: Float in [-1, 1] {
+              let offset = GroundPoint(cos(angle), -sin(angle)) * side * 0.34
+              let stripe = SCNBox(width: 0.81, height: 0.024, length: 0.19, chamferRadius: 0.01)
+              let n = part(biscuits, stripe, 0x478ac9, (p + offset).at(ground(p + offset) + 0.014))
+              n.simdEulerAngles.y = angle + side * 0.53
+            }
+          }
+          continue
+        }
         let crumb = ball(
           biscuits, i % 3 == 0 ? 0xf3c987 : 0xffe2a2, p.at(ground(p) + 0.006), .init(0.5, 0.03, 0.36), segments: 10)
         crumb.simdEulerAngles.y = angle
@@ -256,18 +282,7 @@ final class CandyIsland {
   }
 
   private func bridge(_ s: IslandSurface) {
-    let path = SCNNode()
-    for i in -5...5 {
-      box(
-        path, i % 2 == 0 ? 0xffcf88 : 0xe6a965, 0.353, 0.19, 2.2, .init(Float(i) * 0.37, -0.095, 0))
-    }
-    for side: Float in [-1, 1] {
-      for x: Float in [-1.7, 0, 1.7] {
-        cylinder(path, 0x9f643e, 0.10, 0.92, .init(x, 0.12, side * 1.05))
-        ball(path, 0xffe7ae, .init(x, 0.62, side * 1.05), .init(repeating: 0.127))
-      }
-      box(path, 0xbf874b, 3.56, 0.10, 0.12, .init(0, 0.42, side * 1.05))
-    }
+    let path = ModelLibrary.load("Environment/Bridge")
     path.simdPosition = s.center.at(s.height)
     root.addChildNode(path)
   }
@@ -279,9 +294,7 @@ final class CandyIsland {
     if let original = treeModels[flavor] {
       tree = original.clone()
     } else {
-      let group = SCNNode()
-      Bakery.wafer(on: group)
-      if matcha { Bakery.matcha(on: group) } else { Bakery.sundae(on: group, flavor: color) }
+      let group = landmark(color, matcha: matcha)
       tree = group.flattenedClone()
       treeModels[flavor] = tree
     }
@@ -304,24 +317,22 @@ final class CandyIsland {
     let sea = part(backdrop, SCNPlane(width: 600, height: 600), stage.theme.sea, .init(0, -1.28, 0))
     sea.simdEulerAngles.x = -.pi / 2
     sea.castsShadow = false
+    if stage.id == .night { sea.simdPosition.y = -9 }
     let distant = SCNNode()
     for i in 0..<122 {
       let t = Float(i) * 2.39996
-      let r: Float = 5 + 32 * abs(sin(8 * t))
-      ball(distant, stage.theme.foam, .init(sin(t) * r, -1.276, cos(t) * r), .init(0.31, 0.01, 0.052))
+      let r = 5 + extent * abs(sin(8 * t))
+      let p = mapCenter + GroundPoint(sin(t), cos(t)) * r
+      let star = stage.id == .night
+      ball(distant, stage.theme.foam, p.at(star ? -3 + sin(t) : -1.276),
+           star ? .init(repeating: 0.082) : .init(0.31, 0.01, 0.052), segments: 8)
     }
     for i in 0..<23 {
       let a = Float(i) * 2 * .pi / 23
       let r: Float = max(44, extent + 16) + 5 * cos(5 * a)
       let cloud = SIMD3<Float>(sin(a) * r, 8 + 4 * sin(9 * a), cos(a) * r - 8)
         + SIMD3(mapCenter.x, 0, mapCenter.y + 9.4)
-      for j in -1...1 {
-        let p = cloud + SIMD3(Float(j) * 1.36, j == 0 ? 0.52 : 0, 0)
-        ball(distant, stage.theme.cloud, p, .init(1.66, 1, 1.6))
-      }
-      ball(
-        distant, stage.theme.hills[i % 2], .init(cloud.x, -2, cloud.z),
-        .init(4.4, 3.4 + 2 * cos(3 * a), 4.4))
+      skyline(distant, at: cloud, index: i)
     }
     let sky = distant.flattenedClone()
     sky.castsShadow = false
@@ -336,18 +347,10 @@ final class CandyIsland {
     // A walk-through biscuit arch to the west meadow.
     let gate = GroundPoint(-20, -5), size: Float = 1.7
     let base = ground(gate)
-    let arch = SCNNode()
     for side: Float in [-1, 1] {
-      cylinder(arch, 0xd58644, 0.49, 2.34, .init(0, 1.17, side * 1.64))
       solids.append((gate + .init(0, side * 1.64 * size), 0.62 * size, base + 2.6 * size))
     }
-    for i in 0...12 {
-      let a = Float(i) * .pi / 12
-      let p = SIMD3<Float>(0, 2.25 + 1.64 * sin(a), 1.64 * cos(a))
-      ball(arch, 0xd98643, p, .init(repeating: 0.54))
-      ball(arch, i % 2 == 0 ? 0xff85a5 : 0xfff3cc, p + SIMD3(0.41, 0, 0), .init(repeating: 0.21))
-    }
-    let biscuit = arch.flattenedClone()
+    let biscuit = ModelLibrary.load("Environment/Gate")
     biscuit.simdPosition = gate.at(base)
     biscuit.simdScale = .init(repeating: size)
     root.addChildNode(biscuit)
@@ -355,17 +358,7 @@ final class CandyIsland {
 
     // Round lollipops mark the foot of the mountain road.
     for side: Float in [-1, 1] {
-      let post = SCNNode()
-      cylinder(post, 0xffefd9, 0.072, 1.48, .init(0, 0.74, 0))
-      ball(post, 0xff608a, .init(0, 1.63, 0), .init(0.46, 0.46, 0.15))
-      for i in 0..<35 {
-        let a = Float(i) * 0.39
-        let r = 0.018 + Float(i) * 0.011
-        ball(
-          post, 0xfff5d8, .init(r * sin(a), 1.63 + r * cos(a), 0.139 - r * r * 0.46),
-          .init(0.063, 0.063, 0.047))
-      }
-      let marker = post.flattenedClone()
+      let marker = ModelLibrary.load("Environment/Lollipop")
       let p = GroundPoint(2.4 + side * 2.6, -26.6)
       marker.simdPosition = p.at(ground(p))
       marker.simdScale = .init(repeating: 1.5)
@@ -375,63 +368,10 @@ final class CandyIsland {
   }
 
   private func windmill() {
-    let mill = SCNNode()
-    let tower = SCNCone(topRadius: 0.78, bottomRadius: 1.22, height: 3.65)
-    part(mill, tower, 0xfff0d7, .init(0, 1.825, 0))
-    part(
-      mill, SCNCone(topRadius: 0.09, bottomRadius: 1.22, height: 1.54), 0xe65978, .init(0, 4.32, 0))
-    cylinder(mill, 0xb95453, 1.07, 0.18, .init(0, 3.48, 0))
-    Bakery.decorateTower(mill)
-    let doorway = SCNNode()
-    box(doorway, 0x8a493f, 0.84, 0.76, 0.135, .init(0, 0.423, 0))
-    ball(doorway, 0x8a493f, .init(0, 0.793, 0), .init(0.42, 0.423, 0.074))
-    for i in -1...1 {
-      box(doorway, 0xbd6e48, 0.203, 0.82, 0.039, .init(Float(i) * 0.238, 0.477, 0.072))
-    }
-    ball(doorway, 0xffbe32, .init(0.231, 0.48, 0.121), .init(repeating: 0.068))
-    for i in 0...8 {
-      let a = Float(i) * Float.pi / 8
-      ball(
-        doorway, 0xffecd4, .init(0.439 * cos(a), 0.78 + 0.44 * sin(a), 0.067),
-        .init(0.091, 0.103, 0.08))
-    }
-    doorway.simdPosition = .init(0, 0, 1.216)
-    mill.addChildNode(doorway.flattenedClone())
-    for side: Float in [-1, 1] {
-      let window = SCNNode()
-      ball(window, 0x84494c, .zero, .init(0.34, 0.34, 0.132))
-      ball(window, 0xffc555, .init(0, 0, 0.05), .init(0.282, 0.282, 0.104))
-      box(window, 0x9b5b42, 0.06, 0.57, 0.044, .init(0, 0, 0.16))
-      box(window, 0x9b5b42, 0.57, 0.06, 0.044, .init(0, 0, 0.16))
-      window.simdPosition = .init(side * 0.81, 1.91, 0.59)
-      window.simdEulerAngles.y = side * 0.98
-      mill.addChildNode(window)
-    }
-    for i in 0..<4 {
-      let blade = SCNNode()
-      box(blade, 0xac6543, 0.14, 2.2, 0.14, .init(0, 1.1, 0))
-      box(blade, 0xfff6d4, 0.45, 1.46, 0.105, .init(0.18, 1.5, 0.03))
-      box(blade, 0xf56379, 0.45, 0.28, 0.12, .init(0.18, 2.04, 0.038))
-      for j in 0..<4 {
-        box(blade, 0xffc285, 0.352, 0.036, 0.024, .init(0.208, 0.83 + Float(j) * 0.293, 0.09))
-      }
-      blade.eulerAngles.z = Float(i) * .pi / 2
-      wheel.addChildNode(blade)
-    }
-    ball(wheel, 0xffc139, .init(0, 0, 0.15), .init(repeating: 0.285))
-    wheel.position = SCNVector3(0, 3.23, 1.427)
+    let mill = ModelLibrary.load("Environment/Windmill")
+    wheel = mill.modelPart("Wheel")
     wheel.eulerAngles.z = 0.63
-    mill.addChildNode(wheel)
-    // The king's padlock sits over the axle until the crown breaks.
-    let shackle = part(
-      lock, SCNTorus(ringRadius: 0.285, pipeRadius: 0.072), 0xadbfd5, .init(0, 0.19, 0))
-    shackle.simdEulerAngles.x = .pi / 2
-    box(lock, 0x414366, 0.92, 0.65, 0.25, .init(0, -0.14, 0))
-    box(lock, 0x625688, 0.81, 0.54, 0.044, .init(0, -0.14, 0.13))
-    ball(lock, 0xffd953, .init(0, -0.075, 0.17), .init(0.11, 0.11, 0.04))
-    box(lock, 0xffd953, 0.115, 0.2, 0.04, .init(0, -0.22, 0.17))
-    lock.simdPosition = .init(0, 3.23, 1.94)
-    mill.addChildNode(lock)
+    lock = mill.modelPart("Lock")
     mill.simdPosition = finish.at(arena.height) + SIMD3(0, 0, -4.91)
     root.addChildNode(mill)
     solids.append((finish + GroundPoint(0, -4.91), 1.12, arena.height + 5.25))
@@ -439,6 +379,7 @@ final class CandyIsland {
   }
 
   func setWindmillRunning(_ running: Bool) {
+    guard stage.id == .island else { return }
     wheel.removeAllActions()
     wheel.eulerAngles.z = 0.63
     lock.removeAllActions()
@@ -450,22 +391,9 @@ final class CandyIsland {
   }
 
   private func makeDrop() -> SCNNode {
-    let node = SCNNode()
-    let orb = ball(node, 0xffb409, .zero, .init(0.34, 0.355, 0.34))
-    orb.geometry?.firstMaterial?.emission.contents = tint(0x8e4304)
-    part(
-      node, SCNCone(topRadius: 0.018, bottomRadius: 0.307, height: 0.497), 0xffb409,
-      .init(0, 0.394, 0))
-    ball(node, 0xffffda, .init(-0.12, 0.14, 0.274), .init(0.074, 0.115, 0.052))
-    for i in 0..<4 {
-      let p = ringPoint(Float(i) * 1.5708)
-      ball(node, 0xffec78, p, .init(0.045, 0.105, 0.045))
-    }
+    let node = ModelLibrary.load("Collectibles/Drop")
+    node.modelPart("P_Root_Amber").localPaint()?.emission.contents = tint(0x8e4304)
     return node
-  }
-
-  private func ringPoint(_ angle: Float) -> SIMD3<Float> {
-    .init(sin(angle) * 0.57, 0.24 * cos(angle), cos(angle) * 0.57)
   }
 
   func showOverview() {
@@ -525,59 +453,69 @@ final class CandyIsland {
   }
 }
 
-// MARK: Stars, paintings and the castle
+// MARK: Berries, paintings and the castle
 
 extension CandyIsland {
-  private func addStar(_ node: SCNNode, over s: IslandSurface) {
-    let path = UIBezierPath()
-    for i in 0..<10 {
-      let r: CGFloat = i % 2 == 0 ? 0.62 : 0.33
-      let a = CGFloat(i) * .pi / 5
-      let p = CGPoint(x: r * sin(a), y: r * cos(a))
-      if i == 0 { path.move(to: p) } else { path.addLine(to: p) }
+  func berryModel() -> SCNNode {
+    let berry = ModelLibrary.load("Collectibles/MunyuBerry")
+    berry.modelPart("P_Root_Berry").localPaint()?.emission.contents = tint(0x580c24)
+    return berry
+  }
+
+  /// The berry squash and spring also mark rewards earned away from a pickup.
+  func celebrateBerry(at point: Point) {
+    let berry = berryModel()
+    berry.simdPosition = point
+    root.addChildNode(berry)
+    let pop = SCNAction.customAction(duration: 0.82) { node, elapsed in
+      let t = Float(elapsed) / 0.82
+      let stretch = 1 - 0.56 * exp(-6 * t) * cos(15 * t)
+      let size = min(1, (1 - t) * 4)
+      node.simdScale = Point(1 / sqrt(stretch), stretch, 1 / sqrt(stretch)) * size
+      node.simdPosition.y = point.y + 1.22 * sin(2.35 * t)
+      node.simdEulerAngles.y = 2 * .pi * t
     }
-    path.close()
-    let shape = SCNShape(path: path, extrusionDepth: 0.26)
-    shape.chamferRadius = 0.09
-    shape.firstMaterial?.diffuse.contents = tint(0xffd23a)
-    shape.firstMaterial?.emission.contents = tint(0x7a4b00)
-    shape.firstMaterial?.specular.contents = UIColor.white
-    node.addChildNode(SCNNode(geometry: shape))
-    for side: Float in [-1, 1] {
-      for front: Float in [-1, 1] {
-        ball(node, 0x482539, .init(side * 0.12, 0.04, front * 0.14), .init(0.045, 0.1, 0.03))
-      }
-    }
+    berry.runAction(.sequence([pop, .removeFromParentNode()]))
+  }
+
+  private func addBerry(_ node: SCNNode, over s: IslandSurface) {
+    let berry = berryModel()
+    node.addChildNode(berry)
     node.simdPosition = s.center.at(s.height + 1.25)
     root.addChildNode(node)
-    node.runAction(.repeatForever(.rotateBy(x: 0, y: 2 * .pi, z: 0, duration: 2.4)))
+    node.runAction(.repeatForever(.rotateBy(x: 0, y: 2 * .pi, z: 0, duration: 4.8)))
+    let squeeze = SCNAction.customAction(duration: 1.6) { model, elapsed in
+      let stretch = 1 - 0.1 * cos(Float(elapsed) * 2 * .pi / 1.6)
+      model.simdScale = Point(1 / sqrt(stretch), stretch, 1 / sqrt(stretch))
+    }
+    berry.runAction(.repeatForever(squeeze))
     let lift = SCNAction.moveBy(x: 0, y: 0.18, z: 0, duration: 0.8)
     lift.timingMode = .easeInEaseOut
     node.runAction(.repeatForever(.sequence([lift, lift.reversed()])))
   }
 
-  /// A framed sheet of jelly. Its plaque tells the name, the stars and the price.
+  /// A framed sheet of jelly. Its plaque tells the name, the berries and the price.
   private func painting(_ portal: Painting) {
     let target = Stage.named(portal.stage)
-    let open = StarBook.total() >= target.price
-    let frame = SCNNode()
-    let ring = part(frame, SCNTorus(ringRadius: 1.12, pipeRadius: 0.17), 0xffc94a, .init(0, 1.3, 0))
-    ring.simdEulerAngles.x = .pi / 2
-    for i in 0..<12 {
-      let a = Float(i) * .pi / 6
-      ball(
-        frame, i % 2 == 0 ? 0xff85a5 : 0xfff3cc,
-        .init(1.12 * sin(a), 1.3 + 1.12 * cos(a), 0.15), .init(repeating: 0.12))
-    }
-    let sheet = SCNCylinder(radius: 1.05, height: 0.1)
-    sheet.firstMaterial?.diffuse.contents = tint(open ? target.theme.sky : 0x6d6880)
-    sheet.firstMaterial?.emission.contents = tint(open ? target.theme.sea : 0x2a2738)
-    sheet.firstMaterial?.emission.intensity = 0.45
-    sheet.firstMaterial?.specular.contents = UIColor.white
-    let jelly = SCNNode(geometry: sheet)
-    jelly.simdPosition.y = 1.3
-    jelly.simdEulerAngles.x = .pi / 2
-    frame.addChildNode(jelly)
+    let open = BerryBook.total() >= target.price
+    let frame = ModelLibrary.load("Environment/Portal")
+    let jelly = frame.modelPart("Sheet")
+    let sheet = jelly.modelPart("P_Sheet_Jelly").localPaint()
+    sheet?.diffuse.contents = tint(open ? target.theme.sky : 0x6d6880)
+    sheet?.emission.contents = tint(open ? target.theme.sea : 0x2a2738)
+    sheet?.emission.intensity = 0.45
+    sheet?.specular.contents = UIColor.white
+    let face = SCNPlane(width: 2.04, height: 2.04)
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    let art = UIGraphicsImageRenderer(size: CGSize(width: 384, height: 384), format: format)
+    face.firstMaterial?.lightingModel = .constant
+    face.firstMaterial?.diffuse.contents = art.image { target.drawCourse(in: $0.cgContext, diameter: 384) }
+    let map = SCNNode(geometry: face)
+    map.simdPosition.z = 0.058
+    map.opacity = open ? 1 : 0.42
+    map.castsShadow = false
+    jelly.addChildNode(map)
     if open {
       let swell = SCNAction.scale(to: 0.94, duration: 0.7)
       swell.timingMode = .easeInEaseOut
@@ -588,7 +526,7 @@ extension CandyIsland {
     let plaque = SCNPlane(width: 3.1, height: 0.93)
     plaque.firstMaterial?.lightingModel = .constant
     plaque.firstMaterial?.diffuse.contents = Self.plaque(
-      target.name, open ? StarBook.row(portal.stage) : "★ \(target.price) で開く", open: open)
+      target.name, open ? BerryBook.row(portal.stage) : "むにゅの実 \(target.price)個", open: open)
     let sign = SCNNode(geometry: plaque)
     sign.castsShadow = false
     sign.simdPosition.y = 3.2
@@ -622,35 +560,17 @@ extension CandyIsland {
 
   // A strawberry shortcake castle behind the last painting.
   private func castle() {
-    let keep = SCNNode()
-    cylinder(keep, 0xfff0d7, 2.5, 3.6, .init(0, 1.8, 0))
-    cylinder(keep, 0xff9db8, 2.62, 0.36, .init(0, 3.6, 0))
-    cylinder(keep, 0xfff0d7, 1.6, 2, .init(0, 4.7, 0))
-    cylinder(keep, 0xff9db8, 1.72, 0.3, .init(0, 5.7, 0))
-    part(
-      keep, SCNCone(topRadius: 0.05, bottomRadius: 1.75, height: 2.3), 0xe65978, .init(0, 6.95, 0))
-    for i in 0..<14 {
-      let a = Float(i) * 2 * .pi / 14
-      ball(keep, 0xfffaf0, ring(2.5, 3.88, a), .init(0.3, 0.26, 0.3))
-    }
-    for side: Float in [-1, 1] {
-      cylinder(keep, 0xffe3ea, 0.95, 4.6, .init(side * 3.1, 2.3, 0.5))
-      cylinder(keep, 0xff9db8, 1.06, 0.28, .init(side * 3.1, 4.6, 0.5))
-      part(
-        keep, SCNCone(topRadius: 0.04, bottomRadius: 1.15, height: 1.9), 0xe65978,
-        .init(side * 3.1, 5.65, 0.5))
-      ball(keep, 0xffd24f, .init(side * 3.1, 6.7, 0.5), .init(repeating: 0.17))
-      ball(keep, 0x84494c, .init(side * 3.1, 3.2, 1.4), .init(0.24, 0.36, 0.09))
-      ball(keep, 0x84494c, .init(side * 0.75, 4.75, 1.5), .init(0.2, 0.32, 0.09))
-    }
+    let keep = ModelLibrary.load("Environment/Castle")
     let site = GroundPoint(0, -16.9)
     let model = keep.flattenedClone()
     model.simdPosition = site.at(surfaces[1].height)
     root.addChildNode(model)
     solids.append((site, 2.55, 9))
     for side: Float in [-1, 1] { solids.append((site + .init(side * 3.1, 0.5), 1, 9)) }
-    // The grown-up star on the spire counts for the whole adventure.
-    ball(root, 0xffd24f, site.at(surfaces[1].height + 8.2), .init(repeating: 0.24))
+    let finial = berryModel()
+    finial.simdPosition = site.at(surfaces[1].height + 8.31)
+    finial.simdScale = .init(repeating: 0.64)
+    root.addChildNode(finial)
   }
 
   private func weather() {
@@ -692,5 +612,211 @@ extension CandyIsland {
     pad.simdPosition = surfaces[key].center.at(surfaces[key].height - 0.56)
     root.addChildNode(pad)
     soft[key] = pad
+  }
+}
+
+// MARK: Course terrain and objective markers
+
+extension CandyIsland {
+  @discardableResult private func hoop(
+    _ parent: SCNNode, _ color: Int, radius: Float, tube: Float, at p: Point
+  ) -> SCNNode {
+    let ring = SCNTorus(ringRadius: CGFloat(radius), pipeRadius: CGFloat(tube))
+    ring.ringSegmentCount = radius > 3 ? 64 : 36
+    ring.pipeSegmentCount = 8
+    return part(parent, ring, color, p)
+  }
+
+  private func cascade(on patch: SCNNode, surface: IslandSurface, index: Int) {
+    // Keep the moving highlights outside the flattened terrain mesh.
+    let distance = surface.height + 0.8
+    let angle: Float = index.isMultiple(of: 2) ? 0.56 : -0.56
+    for i in -1...1 {
+      let point = ring(surface.radius * 1.042, -0.46, angle + Float(i) * 0.198)
+      let streak = ball(patch, 0xd7ffff, point, .init(0.07, 0.48, 0.07), segments: 8)
+      streak.castsShadow = false
+      let fall = SCNAction.moveBy(x: 0, y: -CGFloat(distance), z: 0, duration: Double(distance / 9))
+      fall.timingMode = .easeIn
+      let reset = SCNAction.move(to: SCNVector3(point), duration: 0)
+      let delay = SCNAction.wait(duration: Double(i + 1) * 0.26)
+      streak.runAction(.sequence([delay, .repeatForever(.sequence([fall, reset]))]))
+    }
+  }
+
+  private func terrain(_ group: SCNNode, _ s: IslandSurface, _ index: Int) {
+    let r = s.radius, depth = depth(s)
+    let wall = stage.theme.cakes[index % stage.theme.cakes.count]
+    let top = stage.theme.icing[index % stage.theme.icing.count]
+    switch stage.id {
+    case .jelly:
+      cylinder(group, wall, r - 0.12, depth, .init(0, -depth / 2 - 0.1, 0))
+      cylinder(group, top, r, 0.52, .init(0, -0.26, 0))
+      hoop(group, 0xb3fffa, radius: r - 0.21, tube: 0.075, at: .init(0, -0.04, 0))
+      // Run a curtain of syrup down the front of each reservoir.
+      let angle: Float = index.isMultiple(of: 2) ? 0.56 : -0.56
+      for i in -5...5 {
+        let a = angle + Float(i) * 0.066
+        let color = [0x4fd3ff, 0x7cf9ff, 0x54bffa][abs(i) % 3]
+        let width = r * 0.042
+        cylinder(group, color, width, depth, ring(r, -depth / 2 - 0.09, a))
+        ball(group, color, ring(r, -0.09, a), .init(width, 0.145, width))
+        ball(group, 0xd3fcff, ring(r + 0.3, -depth, a), .init(0.73, 0.57, 0.79))
+      }
+      for j in 0..<16 {
+        let a = Float(j) * 2.39996
+        let d: Float = 0.11 + 0.08 * sin(a)
+        ball(group, 0xeefbff, ring(r * 0.83, -0.03, a), .init(d, 0.067, d), segments: 8)
+      }
+    case .ice:
+      let face = cylinder(group, wall, r - 0.08, depth, .init(0, -depth / 2 - 0.1, 0))
+      (face.geometry as? SCNCylinder)?.radialSegmentCount = 12
+      cylinder(group, 0xf6ffff, r, 0.48, .init(0, -0.25, 0))
+      cylinder(group, top, r - 0.35, 0.12, .init(0, -0.06, 0))
+      for side: Float in [-1, 1] {
+        for j in -2...2 {
+          let a = side * (Float.pi / 2 + Float(j) * 0.16)
+          ball(group, 0xf6ffff, ring(r - 0.16, -0.17, a), .init(0.52, 0.29, 0.54), segments: 10)
+        }
+      }
+    case .chocolate:
+      cylinder(group, wall, r - 0.07, depth, .init(0, -depth / 2 - 0.21, 0))
+      cylinder(group, 0x4e251e, r, 0.38, .init(0, -0.21, 0))
+      cylinder(group, top, r - 0.24, 0.1, .init(0, -0.05, 0))
+      if !s.plain {
+        let count = Int(2 * .pi * r / 1.35)
+        for j in 0..<count {
+          let a = Float(j) * 2 * .pi / Float(count)
+          let tile = SCNBox(width: 1.21, height: 0.83, length: 0.34, chamferRadius: 0.095)
+          part(group, tile, 0x713524, ring(r - 0.067, -0.446, a)).simdEulerAngles.y = a
+        }
+        hoop(group, 0xff9e41, radius: r - 0.05, tube: 0.085, at: .init(0, -0.95, 0))
+      }
+    case .night:
+      ball(group, wall, .init(0, -1.14, 0), .init(r, 1.1, r), segments: 48)
+      cylinder(group, top, r, 0.38, .init(0, -0.19, 0))
+      hoop(group, 0xfce5a2, radius: r - 0.24, tube: 0.051, at: .init(0, -0.018, 0))
+      hoop(group, 0xd8abff, radius: r + 0.57, tube: 0.066, at: .init(0, -1.18, 0))
+      for j in 0..<16 {
+        let a = Float(j) * .pi / 8
+        ball(group, 0xfff4a9, ring(r - 0.64, 0, a), .init(0.114, 0.025, 0.114), segments: 8)
+      }
+    default: break
+    }
+  }
+
+  private func marker(_ i: Int) -> SCNNode {
+    let node = SCNNode()
+    switch stage.id {
+    case .ice:
+      let flag = i.isMultiple(of: 2) ? 0xf73662 : 0x2159de
+      for side: Float in [-1, 1] {
+        let x = side * 2.35
+        cylinder(node, flag, 0.077, 2.7, .init(x, 1.35, 0))
+        for j in 0..<4 {
+          cylinder(node, 0xffffff, 0.081, 0.19, .init(x, 0.28 + 0.45 * Float(j), 0))
+        }
+        ball(node, 0xffce31, .init(x, 2.74, 0), .init(repeating: 0.148))
+        let cloth = SCNBox(width: 0.92, height: 0.59, length: 0.088, chamferRadius: 0.04)
+        part(node, cloth, flag, .init(x + side * 0.48, 2.28, 0))
+      }
+      let line = SCNBox(width: 4.7, height: 0.025, length: 0.21, chamferRadius: 0.01)
+      part(node, line, flag, .init(0, 0.018, 0))
+    case .jelly, .chocolate:
+      let color = stage.id == .jelly ? 0xff359d : 0xffcd39
+      hoop(node, color, radius: 1.46, tube: 0.073, at: .init(0, 0.16, 0))
+      for j in 0..<8 {
+        let a = Float(j) * .pi / 4
+        ball(node, 0xfffada, ring(1.46, 0.16, a), .init(repeating: 0.11))
+      }
+      let lift = SCNAction.moveBy(x: 0, y: 0.32, z: 0, duration: 0.84)
+      lift.timingMode = .easeInEaseOut
+      node.runAction(.repeatForever(.sequence([lift, lift.reversed()])))
+    case .night:
+      let dew = ModelLibrary.load("Collectibles/Drop")
+      let paint = dew.modelPart("P_Root_Amber").localPaint()
+      paint?.diffuse.contents = tint(0x86edff)
+      paint?.emission.contents = tint(0x2277ae)
+      node.addChildNode(dew)
+      hoop(node, 0xb1f6ff, radius: 0.49, tube: 0.034, at: .zero).simdEulerAngles.z = 0.48
+    default: return makeDrop()
+    }
+    return node
+  }
+}
+
+
+extension CandyIsland {
+  // The part of each landmark at ground level fits the existing trunk collider.
+  private func landmark(_ color: Int, matcha: Bool) -> SCNNode {
+    let group = SCNNode()
+    switch stage.id {
+    case .hub, .island:
+      let tree = ModelLibrary.load(matcha ? "Environment/Matcha" : "Environment/Tree")
+      if !matcha { tree.modelPart("P_Root_Tint").localPaint()?.diffuse.contents = tint(color) }
+      return tree
+    case .jelly:
+      for j in 0..<5 {
+        let a = Float(j) * 2.4
+        let r: Float = j == 4 ? 0.81 : 0.43
+        let p = ring(j == 4 ? 0 : 0.28, 0.37 + Float(j) * 0.65, a)
+        ball(group, j.isMultiple(of: 2) ? color : 0x86cfff, p, .init(repeating: r), segments: 20)
+        ball(group, 0xffffff, p + Point(-0.33, 0.52, 0.76) * r, .init(0.14, 0.11, 0.09))
+      }
+    case .ice:
+      for i in -1...1 {
+        let h: CGFloat = i == 0 ? 3.7 : 1.87
+        let shard = SCNCone(topRadius: 0.025, bottomRadius: 0.42, height: h)
+        shard.radialSegmentCount = 5
+        let n = part(group, shard, i == 0 ? 0xc6ffff : 0x57acfa, .init(Float(i) * 0.4, Float(h) * 0.46, 0))
+        n.simdEulerAngles.z = -Float(i) * 0.36
+      }
+    case .chocolate:
+      cylinder(group, 0x5e281d, 0.38, 3.34, .init(0, 1.67, 0))
+      for i in 0..<6 {
+        let y = Float(i) * 0.52 + 0.39
+        let band = hoop(group, color, radius: 0.371, tube: 0.077, at: .init(0, y, 0))
+        band.simdEulerAngles.z = 0.34
+      }
+      ball(group, 0xffa343, .init(0, 3.29, 0), .init(0.38, 0.16, 0.38))
+    case .night:
+      cylinder(group, 0x7165ac, 0.15, 2.4, .init(0, 1.2, 0))
+      ball(group, color, .init(0, 2.64, 0), .init(repeating: 0.76), segments: 22)
+      hoop(group, 0xffeeba, radius: 1.07, tube: 0.105, at: .init(0, 2.64, 0))
+        .simdEulerAngles.z = 0.41
+    }
+    return group
+  }
+
+  private func skyline(_ parent: SCNNode, at p: Point, index: Int) {
+    let color = stage.theme.hills[index % 2]
+    switch stage.id {
+    case .ice, .chocolate:
+      let ice = stage.id == .ice
+      let h = 13 + 7 * cos(Float(index) * 3)
+      let mountain = SCNCone(topRadius: ice ? 0.1 : 2.2, bottomRadius: 10, height: CGFloat(h))
+      mountain.radialSegmentCount = 9
+      part(parent, mountain, color, .init(p.x, h / 2 - 2, p.z))
+      let cap = SCNCone(topRadius: ice ? 0 : 2.32, bottomRadius: ice ? 3.21 : 3.03,
+                        height: CGFloat(h * (ice ? 0.33 : 0.12)))
+      cap.radialSegmentCount = 9
+      part(parent, cap, ice ? 0xffffff : 0xff7e26, .init(p.x, h * (ice ? 0.86 : 0.96) - 2, p.z))
+    case .night:
+      let size = 2.7 + 1.42 * sin(Float(index) * 7)
+      ball(parent, index % 3 == 0 ? 0xffbf85 : color, p, .init(repeating: size), segments: 20)
+      hoop(parent, stage.theme.icing[index % 4], radius: size * 1.46, tube: 0.17, at: p)
+        .simdEulerAngles.z = sin(Float(index)) * 0.66
+    case .jelly:
+      for j in -1...1 {
+        let size = 3 + 1.5 * cos(Float(j + index) * 3)
+        ball(parent, j == 0 ? color : 0x9cbefa, p + Point(3 * Float(j), 0, 0),
+             .init(size, size * 4.6, size), segments: 20)
+      }
+    default:
+      for j in -1...1 {
+        let center = p + Point(Float(j) * 1.36, j == 0 ? 0.52 : 0, 0)
+        ball(parent, stage.theme.cloud, center, .init(1.66, 1, 1.6))
+      }
+      ball(parent, color, .init(p.x, -2, p.z), .init(4.4, 3.4 + 2 * cos(3 * Float(index)), 4.4))
+    }
   }
 }

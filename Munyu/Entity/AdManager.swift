@@ -100,12 +100,10 @@ final class RewardedAdManager: NSObject, FullScreenContentDelegate {
     /// 今すぐ見せられる広告があるか
     var isReady: Bool { ad != nil }
 
-    /// 起動後、画面が出てから一度だけ呼ぶ。全部の広告の準備を始める
+    /// 画面が出てから呼ぶ（何度呼んでもよい）。今のゲームで使うリワード広告だけを準備する
     func start() {
         AdsBootstrap.shared.whenReady { [weak self] in
             self?.load()
-            InterstitialAdManager.shared.load()
-            BannerAdModel.shared.prepare()
         }
         AdsBootstrap.shared.start()
     }

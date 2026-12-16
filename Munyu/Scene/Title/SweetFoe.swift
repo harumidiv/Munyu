@@ -62,8 +62,9 @@ final class SweetFoe: IslandFoe {
 
   let node = SCNNode()
   let kind: Kind
-  private let body = SCNNode(), shadow = SCNNode(), face = SCNNode()
-  private var spikes = [SCNNode]()
+  private let shadow = SCNNode()
+  private let body, face: SCNNode
+  private var spikes: SCNNode?
   private let shell = SCNMaterial()
   private let home: GroundPoint
   private let roam: Float
@@ -114,6 +115,24 @@ final class SweetFoe: IslandFoe {
     origin = home
     target = home
     health = kind == .mochi ? 2 : 1
+    let model: String
+    switch kind {
+    case .mochi: model = "Mochi"
+    case .konpeito: model = "Konpeito"
+    case .ghost: model = "Ghost"
+    }
+    body = ModelLibrary.load("Enemies/" + model)
+    face = body.modelPart("Face")
+    if kind == .konpeito {
+      spikes = body.modelPart("Spikes")
+      shell.specular.contents = UIColor.white
+      shell.shininess = 0.6
+      for name in ["P_Core_Candy", "P_Spikes_Candy"] {
+        let node = body.modelPart(name)
+        node.geometry = node.geometry?.copy() as? SCNGeometry
+        node.geometry?.materials = [shell]
+      }
+    }
     let disc = SCNCylinder(radius: 0.56, height: 0.01)
     disc.firstMaterial?.lightingModel = .constant
     disc.firstMaterial?.diffuse.contents = tint(0x483457)
@@ -123,113 +142,7 @@ final class SweetFoe: IslandFoe {
     // A ghost hovers beside its stepping stone, with nothing to shade.
     if kind != .ghost { node.addChildNode(shadow) }
     node.addChildNode(body)
-    switch kind {
-    case .mochi: buildMochi()
-    case .konpeito: buildKonpeito()
-    case .ghost: buildGhost()
-    }
     reset(remaining: .max)
-  }
-
-  // MARK: Looks
-
-  @discardableResult
-  private func oval(_ parent: SCNNode, _ color: Int, _ p: SIMD3<Float>, _ s: SIMD3<Float>)
-    -> SCNNode
-  {
-    let shape = SCNSphere(radius: 1)
-    shape.segmentCount = 16
-    shape.firstMaterial?.diffuse.contents = tint(color)
-    shape.firstMaterial?.specular.contents = tint(0x414047)
-    let n = SCNNode(geometry: shape)
-    n.simdPosition = p
-    n.simdScale = s
-    parent.addChildNode(n)
-    return n
-  }
-
-  private func buildFace(y: Float, z: Float, cheeks: Int, angry: Bool = false) {
-    body.addChildNode(face)
-    face.simdPosition = .init(0, y, z)
-    for side: Float in [-1, 1] {
-      oval(face, 0x482539, .init(side * 0.17, 0.04, 0), .init(0.055, 0.08, 0.035))
-      oval(face, 0xffffff, .init(side * 0.17 - 0.013, 0.07, 0.03), .init(repeating: 0.018))
-      oval(face, cheeks, .init(side * 0.3, -0.06, -0.035), .init(0.075, 0.045, 0.03))
-      if angry {
-        oval(face, 0x482539, .init(side * 0.17, 0.155, 0), .init(0.09, 0.018, 0.03))
-          .simdEulerAngles.z = side * 0.42
-      }
-    }
-    oval(face, 0x482539, .init(0, -0.055, 0.01), .init(0.045, 0.028, 0.02))
-  }
-
-  private func buildMochi() {
-    var dough = Skin(.cream)
-    dough.rings(40, rows: 19) { i, a in
-      // A slumped dome with a wide, rounded foot.
-      let v = (Float(i) / 18 - 0.5) * 3.13
-      let h = 0.43 + 0.43 * sin(v)
-      let r = 0.62 * pow(max(0.0001, cos(v)), 0.74) * (1.07 - 0.2 * h)
-      let color = blend(rgb(0xffa9c4), rgb(0xfff0f2), h * 1.35)
-      return (ring(r, h, a), color)
-    }
-    dough.mount(on: body)
-    // A leaf wrapped over the crown, like a sakura mochi.
-    for side: Float in [-1, 1] {
-      oval(body, 0x74b85f, .init(side * 0.14, 0.84, -0.04), .init(0.2, 0.035, 0.11))
-        .simdEulerAngles.z = side * -0.3
-    }
-    buildFace(y: 0.45, z: 0.565, cheeks: 0xff7d9c)
-  }
-
-  private func buildKonpeito() {
-    let core = SCNSphere(radius: 0.48)
-    core.segmentCount = 28
-    shell.specular.contents = UIColor.white
-    shell.shininess = 0.6
-    core.materials = [shell]
-    let ball = SCNNode(geometry: core)
-    ball.simdPosition.y = 0.5
-    body.addChildNode(ball)
-    let cone = SCNCone(topRadius: 0.012, bottomRadius: 0.15, height: 0.36)
-    cone.radialSegmentCount = 12
-    cone.materials = [shell]
-    for i in 0..<26 {
-      let h = 1 - 2 * (Float(i) + 0.5) / 26
-      let a = Float(i) * 2.39996
-      let dir = SIMD3<Float>(sin(a) * sqrt(1 - h * h), h, cos(a) * sqrt(1 - h * h))
-      // Keep the face and the floor clear.
-      if dir.z > 0.72 || dir.y < -0.72 { continue }
-      let thorn = SCNNode(geometry: cone)
-      thorn.simdOrientation = simd_quatf(from: SIMD3(0, 1, 0), to: dir)
-      ball.addChildNode(thorn)
-      spikes.append(thorn)
-    }
-    buildFace(y: 0.52, z: 0.46, cheeks: 0xff8fae, angry: true)
-  }
-
-  private func buildGhost() {
-    var fluff = Skin(.cream)
-    fluff.bead(.init(0, 0.5, 0), .init(0.47, 0.44, 0.44), rgb(0xffdff0), sides: 24)
-    for i in 0..<20 {
-      let h = 0.9 - 1.5 * Float(i) / 20
-      let a = Float(i) * 2.39996
-      let r = sqrt(max(0, 1 - h * h))
-      // Leave a hollow in the floss for the face.
-      if cos(a) * r > 0.55 && abs(h) < 0.6 { continue }
-      let p = Point(sin(a) * r * 0.4, 0.52 + h * 0.36, cos(a) * r * 0.34)
-      let color = i % 3 == 0 ? rgb(0xbfe6ff) : i % 3 == 1 ? rgb(0xffc5e2) : rgb(0xfff4fb)
-      fluff.bead(p, Point(repeating: 0.18 + 0.03 * cos(a * 5)), color, sides: 20)
-    }
-    // A curl of sugar trails off behind.
-    for i in 0..<5 {
-      let t = Float(i) / 4
-      fluff.bead(
-        .init(0.08 * sin(t * 5), 0.2 - 0.16 * t, -0.2 - 0.32 * t),
-        Point(repeating: 0.2 - 0.14 * t), rgb(0xffd3ea), sides: 18)
-    }
-    fluff.mount(on: body)
-    buildFace(y: 0.5, z: 0.45, cheeks: 0xff8fc0)
   }
 
   // MARK: Motion
@@ -327,10 +240,8 @@ final class SweetFoe: IslandFoe {
     shadow.simdScale = .init(size, 1, size) / (1 + lift * 0.4)
     shadow.simdPosition.y = 0.016
     if kind == .konpeito {
-      for thorn in spikes {
-        // Slide each cone along its own axis until only a sugary bump is left.
-        thorn.simdPosition = thorn.simdOrientation.act(SIMD3(0, 0.37 + 0.19 * spike, 0))
-      }
+      // The tips recede into the core around their common centre.
+      spikes?.simdScale = .init(repeating: 0.6 + 0.4 * spike)
       // Gold always means it is safe to stomp, as on the iron guards.
       shell.diffuse.contents = spiky ? Self.danger : Self.safe
       face.simdScale.y = spiky ? 1 : 0.45

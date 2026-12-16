@@ -21,7 +21,7 @@ func blend(_ a: Point, _ b: Point, _ t: Float) -> Point {
   a + (b - a) * min(1, max(0, t))
 }
 
-enum Finish {
+enum Finish: String {
   case mallow, icing, berry, crumb
   case biscuit, cream, custard, caramel, wax, syrup, gel, film, glint
 }
@@ -102,226 +102,105 @@ func ring(_ radius: Float, _ height: Float, _ angle: Float) -> Point {
 }
 
 extension Footing {
-  // Small grains around each foot, a toasted rim, and a thin fruit filling
-  // between two piped layers of cream.
-  fileprivate static func macaron(_ tint: Point) -> [Skin] {
-    var shell = Skin(.biscuit)
-    var filling = Skin(.cream)
-    var jam = Skin(.syrup)
-    let rim = blend(tint, rgb(0xae4238), 0.34)
-    let profile: [(Float, Float)] = [
-      (0.002, 0.115), (1.26, 0.115), (1.42, 0.13), (1.47, 0.17), (1.49, 0.205),
-      (1.45, 0.24), (1.52, 0.26), (1.54, 0.32), (1.51, 0.395), (1.43, 0.46),
-      (1.29, 0.505), (1.13, 0.53), (0.94, 0.545), (0.74, 0.552), (0.55, 0.557),
-      (0.36, 0.559), (0.18, 0.56), (0.001, 0.56),
-    ]
-    for side: Float in [-1, 1] {
-      shell.rings(112, rows: profile.count) { j, a in
-        let i = side > 0 ? j : profile.count - 1 - j
-        let (r, h) = profile[i]
-        let crumb = sin(a * 41 + Float(i) * 6.7) * cos(a * 17 + side * 4)
-        let rough = (2...5).contains(i)
-        let noise = rough ? crumb * 0.042 : r * 0.003 * sin(a * 7)
-        var color = blend(rim, tint, (h - 0.20) * 5)
-        color = blend(color, rgb(0xfff5df), max(0, h - 0.37) * 0.55)
-        color *= rough ? 0.76 + 0.21 * crumb : 0.985 + 0.015 * crumb
-        return (ring(r + noise, side * h, a), color)
-      }
-      for i in 0..<86 {
-        let a = Float(i) * 2.39996 + side
-        let r = 0.018 + 0.029 * abs(sin(a * 9))
-        let p = ring(1.475 + 0.024 * cos(a * 15), side * (0.184 + 0.032 * sin(a * 23)), a)
-        shell.bead(p, Point(r * 1.4, r, r), blend(rim, tint, abs(cos(a * 4))), sides: 6)
-      }
-      filling.rings(96, rows: 9) { j, a in
-        let t = (Float(j) / 8 - 0.5) * 3.12
-        let wave = cos(a * 17 + side)
-        let p = ring(
-          1.292 + 0.134 * cos(t) + 0.025 * wave, 0.082 * side + 0.079 * sin(t) + 0.012 * sin(5 * a),
-          a)
-        return (p, rgb(0xfff4d5) * (0.89 + 0.09 * cos(t) + 0.02 * wave))
-      }
+  fileprivate func skins(cracked: Bool) -> [Skin] {
+    let name: String
+    var flavor: Point?
+    switch self {
+    case .macaron(let color):
+      name = "Macaron"
+      flavor = rgb(color)
+    case .jelly(let color):
+      name = "Jelly"
+      flavor = rgb(color)
+    case .slime(let color):
+      name = "Slime"
+      flavor = rgb(color)
+    case .wax: name = cracked ? "WaxCracked" : "Wax"
+    case .pudding: name = "Pudding"
+    case .foam: name = "Foam"
     }
-    jam.rings(96, rows: 7) { i, a in
-      let t = (Float(i) / 6 - 0.5) * 3.12
-      return (ring(1.31 + 0.10 * cos(t), 0.052 * sin(t) + 0.012 * sin(5 * a), a), rgb(0xb6274e))
-    }
-    return [shell, filling, jam]
-  }
-
-  fileprivate static func flan() -> [Skin] {
-    var custard = Skin(.custard)
-    var sauce = Skin(.caramel)
-    let profile: [(Float, Float)] = [
-      (0.001, -0.56), (1.16, -0.56), (1.26, -0.546), (1.30, -0.51),
-      (1.31, -0.45), (1.29, -0.34), (1.23, -0.12), (1.17, 0.1), (1.11, 0.32),
-      (1.075, 0.45), (1.05, 0.49), (1.01, 0.518), (0.91, 0.51), (0.001, 0.32),
-    ]
-    func flute(_ a: Float) -> Float { 1 + 0.035 * cos(14 * a) }
-    custard.rings(112, rows: profile.count) { i, a in
-      let (r, h) = profile[i]
-      let gold = blend(rgb(0xd48627), rgb(0xffdc7b), (h + 0.55) * 5)
-      let color = blend(gold, rgb(0xe07b24), (h - 0.24) * 3.6)
-      return (ring(r * flute(a), h, a), color * (0.96 + 0.04 * cos(14 * a)))
-    }
-    // The lower edge of the caramel follows the taper of the custard.
-    sauce.rings(192, rows: 18) { i, a in
-      var drip: Float = 0
-      for (angle, length, width): (Float, Float, Float) in [
-        (-0.56, 0.52, 116), (0.13, 0.17, 160), (0.79, 0.69, 95), (1.68, 0.27, 132),
-        (2.8, 0.53, 110), (3.56, 0.26, 95), (4.64, 0.64, 98), (5.11, 0.16, 90),
-      ] {
-        drip += length * exp((cos(a - angle) - 1) * width)
+    let model = ModelLibrary.load("Platforms/" + name)
+    var layers = [Skin]()
+    model.enumerateChildNodes { node, _ in
+      guard let geometry = node.geometry else { return }
+      guard let key = node.name?.split(separator: "_").last,
+        let finish = Finish(rawValue: String(key)),
+        var layer = Skin(finish, geometry: geometry)
+      else {
+        assertionFailure("Unexpected surface on " + name)
+        return
       }
-      let edge = 0.377 + 0.018 * cos(a * 9) - drip
-      let h = edge + (0.457 - edge) * min(1, Float(i) / 5)
-      let radius = 1.043 + (0.56 - h) * 0.276
-      let r: Float
-      let y: Float
-      switch i {
-      case 0:
-        r = radius - 0.03
-        y = edge + 0.005
-      case 1...5:
-        r = radius + (i == 1 ? 0.042 : 0.022)
-        y = i == 1 ? edge + 0.008 : h
-      case 6:
-        r = 1.068
-        y = 0.51
-      case 7:
-        r = 1.018
-        y = 0.544
-      case 8:
-        r = 0.955
-        y = 0.559
-      default:
-        r = max(0.001, Float(17 - i) * 0.106)
-        y = 0.56
+      let paint = geometry.firstMaterial?.diffuse.contents
+      #if os(iOS)
+        let color = (paint as? UIColor)?.cgColor
+      #else
+        let color = (paint as? NSColor)?.cgColor
+      #endif
+      let space = CGColorSpace(name: CGColorSpace.linearSRGB)!
+      let components = color?.converted(to: space, intent: .defaultIntent, options: nil)?.components
+      let base = components.map { Point(Float($0[0]), Float($0[1]), Float($0[2])) }
+        ?? Point(repeating: 1)
+      let tint = flavor ?? base
+      layer.colors = layer.vertices.map { p in
+        let h = p.y
+        let shade: Point
+        switch finish {
+        case .biscuit:
+          let rim = blend(tint, rgb(0xae4238), 0.34)
+          shade = blend(blend(rim, tint, (abs(h) - 0.18) * 8), rgb(0xfff5df), (h - 0.37) * 0.55)
+        case .custard:
+          let gold = blend(rgb(0xd48627), base, (h + 0.55) * 5)
+          shade = blend(gold, rgb(0xe07b24), (h - 0.24) * 3.6)
+        case .caramel:
+          shade = blend(rgb(0xed7819), base, h * 2)
+        case .wax:
+          shade = blend(rgb(0xf3ad72), base, h * 1.9)
+        case .syrup, .gel:
+          let body = blend(tint * 0.52, tint, (h + 0.55) * 2)
+          shade = blend(body, Point(repeating: 1), (h + 0.07) * 0.29)
+        case .film:
+          shade = flavor.map { blend($0, base, 0.71) } ?? base
+        default: shade = base
+        }
+        return SIMD4(shade, 1)
       }
-      let amber = blend(rgb(0xc8510b), rgb(0xff9e36), min(1, drip + 0.5))
-      let caramel = blend(amber, rgb(0x782505), Float(i) / 7)
-      return (ring(r * (1 + (flute(a) - 1) * min(1, r * r)), y, a), caramel)
+      layers.append(layer)
     }
-    return [custard, sauce]
+    return layers
   }
 }
 
-extension Footing {
-  fileprivate static func bubbles() -> [Skin] {
-    var base = Skin(.cream)
-    var bubbles = Skin(.film)
-    var light = Skin(.glint)
-    // A pearly centre gives the semi-transparent outer bubbles depth.
-    base.rings(64, rows: 17) { i, a in
-      let v = (Float(i) / 16 - 0.5) * 3.14
-      let r = cos(v) * (1.19 + 0.074 * sin(8 * a))
-      return (ring(r, 0.48 * sin(v) - 0.03, a), rgb(0x97ddef))
-    }
-    func bubble(_ p: Point, _ size: Float) {
-      bubbles.bead(
-        p, Point(repeating: size), rgb(0x8edfff), sides: size > 0.20 ? 18 : 10, iridescent: true)
-      let glimmer = p + Point(-0.36, 0.75, 0.552) * size
-      light.bead(glimmer, Point(0.164, 0.078, 0.1) * size, rgb(0xffffff), sides: 8)
-      light.bead(
-        p + Point(-0.59, 0.57, 0.568) * size, Point(repeating: 0.059 * size), rgb(0xfffdff),
-        sides: 6)
-    }
-    for i in 0..<25 {
-      let a = Float(i) * 2.39996
-      let r = sqrt(Float(i) / 24) * 1.19
-      let size = 0.244 + 0.085 * cos(7 * a)
-      let height = 0.56 - size - 0.07 * r * r
-      bubble(ring(r, height, a), size)
-    }
-    for i in 0..<23 {
-      let a = Float(i) * 2 * .pi / 23
-      let size = 0.155 + 0.146 * abs(sin(a * 4.5))
-      bubble(ring(1.24 + 0.05 * sin(3 * a), -0.16 + 0.056 * sin(7 * a), a), size)
-      bubble(
-        ring(1.29 + 0.105 * cos(5 * a), 0.16 + 0.14 * cos(7 * a), a + 0.12),
-        0.085 + 0.052 * cos(9 * a))
-    }
-    return [base, bubbles, light]
-  }
-
-  fileprivate static func gummy(_ tint: Point, flowing: Bool) -> [Skin] {
-    var outer = Skin(flowing ? .syrup : .gel)
-    var inside = Skin(.film)
-    var light = Skin(.glint)
-    let profile: [(Float, Float)] = [
-      (0.002, -0.56), (1.12, -0.56), (1.23, -0.54), (1.28, -0.49), (1.30, -0.4),
-      (1.29, -0.23), (1.24, 0.16), (1.2, 0.33), (1.15, 0.44), (1.06, 0.515),
-      (0.94, 0.55), (0.79, 0.557), (0.63, 0.56), (0.48, 0.56), (0.32, 0.56),
-      (0.16, 0.56), (0.001, 0.56),
-    ]
-    outer.rings(96, rows: profile.count) { i, a in
-      let (r, h) = profile[i]
-      let ripple =
-        flowing ? 0.078 * sin(5 * a + h * 1.7) + 0.036 * cos(3 * a - h) : 0.049 * sin(9 * a)
-      let shade = blend(tint * 0.52, tint, (h + 0.55) * 2)
-      let surface = blend(shade, Point(repeating: 1), (h + 0.07) * 0.29)
-      return (ring(r * (1 + ripple), h, a), surface)
-    }
-    for j in 0..<(flowing ? 32 : 54) {
-      let a = Float(j) * 2.39996
-      let radius: Float = 0.016 + (flowing ? 0.046 : 0.077) * pow(abs(sin(8 * a)), 3)
-      let h = -0.32 + 0.55 * abs(sin(3 * a))
-      let center = ring(0.29 + 0.745 * abs(sin(7 * a)), h + 0.077 * cos(a * 5), a)
-      if !flowing {
-        inside.bead(center, Point(repeating: radius), blend(tint, rgb(0xe3fffc), 0.71), sides: 12)
-        light.bead(
-          center + Point(-0.2, 0.65, 0.7) * radius, Point(repeating: radius * 0.38), rgb(0xffffff),
-          sides: 6)
-      } else {
-        let r = 1.042 * (1 + 0.078 * sin(5 * a + 0.9) + 0.036 * cos(3 * a - 0.51))
-        light.bead(
-          ring(r, 0.52, a), Point(radius, 0.023, 0.03), rgb([0xffbbce, 0xfff49b, 0xfef5ff][j % 3]),
-          sides: 8)
+extension Skin {
+  // Imported buffers can be interleaved. Preserve vertex order so both morph
+  // targets have identical indices, including the edges of the broken wax cap.
+  init?(_ finish: Finish, geometry: SCNGeometry) {
+    guard let source = geometry.sources(for: .vertex).first,
+      source.usesFloatComponents, source.bytesPerComponent == 4, source.componentsPerVector >= 3
+    else { return nil }
+    self.init(finish)
+    vertices = source.data.withUnsafeBytes { bytes in
+      (0..<source.vectorCount).map { index in
+        let offset = source.dataOffset + index * source.dataStride
+        return Point(
+          bytes.loadUnaligned(fromByteOffset: offset, as: Float.self),
+          bytes.loadUnaligned(fromByteOffset: offset + 4, as: Float.self),
+          bytes.loadUnaligned(fromByteOffset: offset + 8, as: Float.self))
       }
     }
-    return flowing ? [outer, light] : [inside, light, outer]
-  }
-
-  fileprivate static func bonbon(cracked: Bool) -> [Skin] {
-    var center = Skin(.syrup)
-    var shell = Skin(.wax)
-    let profile: [(Float, Float)] = [
-      (0.002, -0.56), (1.08, -0.56), (1.24, -0.52), (1.32, -0.4), (1.345, -0.24),
-      (1.34, 0.18), (1.32, 0.33), (1.27, 0.43), (1.15, 0.499), (0.98, 0.535),
-      (0.82, 0.55), (0.64, 0.555), (0.46, 0.559), (0.28, 0.56), (0.14, 0.56), (0.001, 0.56),
-    ]
-    center.rings(80, rows: profile.count) { i, a in
-      let (r, h) = profile[i]
-      let color = blend(rgb(0xb40d4c), rgb(0xff639f), h + 0.51)
-      return (ring(r, h, a), color)
+    for element in geometry.elements {
+      guard element.primitiveType == .triangles, [1, 2, 4].contains(element.bytesPerIndex)
+      else { return nil }
+      element.data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+        for i in 0..<(element.primitiveCount * 3) {
+          switch element.bytesPerIndex {
+          case 1: triangles.append(UInt32(bytes[i]))
+          case 2: triangles.append(UInt32(bytes.loadUnaligned(fromByteOffset: i * 2, as: UInt16.self)))
+          default: triangles.append(bytes.loadUnaligned(fromByteOffset: i * 4, as: UInt32.self))
+          }
+        }
+      }
     }
-    // An irregular fracture line leaves a raised lip when the cap breaks.
-    shell.rings(112, rows: 10) { i, a in
-      let fracture = 0.97 + 0.066 * sin(11 * a) + 0.042 * cos(24 * a) + 0.04 * sin(33 * a)
-      let end = cracked ? fracture : 0.002
-      let edge = 0.58 - 0.065 * (fracture - 0.96)
-      let rows: [(Float, Float)] = [
-        (1.27, 0.01), (1.355, 0.08 + 0.053 * sin(6 * a)), (1.375, 0.21),
-        (1.36, 0.35), (1.31, 0.465), (1.2, 0.552), (1.14, 0.56),
-        (cracked ? fracture + 0.012 : 0.88, cracked ? edge : 0.582),
-        (end, cracked ? edge - 0.02 : 0.586), (end, cracked ? 0.445 : 0.545),
-      ]
-      let (r, h) = rows[i]
-      let color = blend(rgb(0xf3ad72), rgb(0xffefba), h * 1.9)
-      return (ring(r, h, a), i == 9 ? color * 0.72 : color)
-    }
-    return [center, shell]
-  }
-
-  fileprivate func skins(cracked: Bool) -> [Skin] {
-    switch self {
-    case .macaron(let c): return Self.macaron(rgb(c))
-    case .wax: return Self.bonbon(cracked: cracked)
-    case .pudding: return Self.flan()
-    case .foam: return Self.bubbles()
-    case .jelly(let c): return Self.gummy(rgb(c), flowing: false)
-    case .slime(let c): return Self.gummy(rgb(c), flowing: true)
-    }
+    guard !triangles.isEmpty, triangles.allSatisfy({ $0 < vertices.count }) else { return nil }
   }
 }
 

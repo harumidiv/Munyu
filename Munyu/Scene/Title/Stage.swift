@@ -44,7 +44,11 @@ struct Mover {
   let sway: SIMD3<Float>
   var period: Float = 5
   var phase: Float = 0
-  func offset(_ time: Float) -> SIMD3<Float> { sway * sin(time * 2 * .pi / period + phase) }
+  var orbit = SIMD3<Float>.zero
+  func offset(_ time: Float) -> SIMD3<Float> {
+    let angle = time * 2 * .pi / period + phase
+    return sway * sin(angle) + orbit * cos(angle)
+  }
 }
 
 struct Painting {
@@ -63,12 +67,12 @@ struct Tree {
 
 struct Stage {
   enum ID: String, CaseIterable { case hub, island, jelly, ice, chocolate, night }
-  enum Goal { case none, star, king }
+  enum Goal { case none, berry, king }
 
   let id: ID
   let name: String
   let intro: String
-  /// Stars needed before the painting lets the rider in.
+  /// Berries needed before the painting lets the rider in.
   var price = 0
   var theme = Theme()
   let spawn: GroundPoint
@@ -79,9 +83,9 @@ struct Stage {
   var trees = [Tree]()
   var paintings = [Painting]()
   var goal = Goal.none
-  /// The surface that holds the last star, or the king.
+  /// The finish holds the last berry or the king, even at the bottom of the ski run.
   var summit = 0
-  /// The surface that holds the hidden star.
+  /// The surface that holds the hidden berry.
   var secret: Int?
   /// Biscuit trails laid on the ground, which lead the way across wide land.
   var paths = [[GroundPoint]]()
@@ -97,6 +101,16 @@ struct Stage {
   /// Cake reaches down to the sea, unless the islands float.
   var floating = false
   var fury: Float = 1
+
+  var objective: String {
+    switch id {
+    case .hub, .island: return "しずく"
+    case .jelly: return "着地"
+    case .ice: return "ゲート"
+    case .chocolate: return "封印"
+    case .night: return "月のしずく"
+    }
+  }
 
   var allDrops: Int { (1 << drops.count) - 1 }
   var isCourse: Bool { goal != .none }
@@ -114,35 +128,36 @@ struct Stage {
   }
 }
 
-/// Three stars in every course. They outlive a game over and a replay.
-enum StarBook {
-  enum Star: Int, CaseIterable { case goal, foes, secret }
+/// Three berries in every course. They outlive a game over and a replay.
+enum BerryBook {
+  // Keep the original save key and bit positions so previously earned rewards carry over.
+  enum Berry: Int, CaseIterable { case goal = 0, foes = 1, secret = 2 }
   private static func key(_ id: Stage.ID) -> String { "stars.\(id.rawValue)" }
 
   static func mask(_ id: Stage.ID, in store: UserDefaults = .standard) -> Int {
     store.integer(forKey: key(id)) & 0b111
   }
-  static func has(_ star: Star, _ id: Stage.ID, in store: UserDefaults = .standard) -> Bool {
-    mask(id, in: store) & (1 << star.rawValue) != 0
+  static func has(_ berry: Berry, _ id: Stage.ID, in store: UserDefaults = .standard) -> Bool {
+    mask(id, in: store) & (1 << berry.rawValue) != 0
   }
   static func total(in store: UserDefaults = .standard) -> Int {
     Stage.ID.allCases.reduce(0) { $0 + mask($1, in: store).nonzeroBitCount }
   }
-  static var limit: Int { Stage.courses.count * Star.allCases.count }
+  static var limit: Int { Stage.courses.count * Berry.allCases.count }
 
-  /// Returns true the first time a star is won.
+  /// Returns true the first time a berry is won.
   @discardableResult
-  static func award(_ star: Star, _ id: Stage.ID, in store: UserDefaults = .standard) -> Bool {
-    guard !has(star, id, in: store) else { return false }
-    store.set(mask(id, in: store) | 1 << star.rawValue, forKey: key(id))
+  static func award(_ berry: Berry, _ id: Stage.ID, in store: UserDefaults = .standard) -> Bool {
+    guard !has(berry, id, in: store) else { return false }
+    store.set(mask(id, in: store) | 1 << berry.rawValue, forKey: key(id))
     return true
   }
   static func row(_ id: Stage.ID, in store: UserDefaults = .standard) -> String {
-    Star.allCases.map { has($0, id, in: store) ? "★" : "☆" }.joined()
+    Berry.allCases.map { has($0, id, in: store) ? "🍓" : "○" }.joined()
   }
 
   /// Where to open the game. A run from before the castle existed continues on
-  /// the island, and a windmill already won there counts as its first star.
+  /// the island, and a windmill already won there counts as its first berry.
   static func opening(in store: UserDefaults = .standard) -> Stage.ID {
     if let saved = store.string(forKey: "stage").flatMap(Stage.ID.init) { return saved }
     if store.object(forKey: "islandKing") as? Int == 0 { award(.goal, .island, in: store) }
@@ -363,156 +378,104 @@ extension Stage {
   }()
 }
 
-// MARK: Course 2, everything moves
+// MARK: Course 2, a zigzag climb between two waterfalls
 
 extension Stage {
   static let jelly: Stage = {
     var land = Land()
-    land.cake(0, 20, 16, 0)
-    let west = land.cake(-32, 8, 13, 1)
-    let east = land.cake(32, 6, 13, 1.2)
-    let middle = land.cake(0, -16, 12, 2.2)
-    let northWest = land.cake(-34, -27, 12, 4.6)
-    let northEast = land.cake(34, -29, 12, 4.2)
-    let north = land.cake(0, -48, 14, 6)
-    // Every gap in the valley has something that moves.
-    let a = land.stones(0, west, [.jelly(0x3cc5ff)])
-    let b = land.stones(0, east, [.jelly(0xd27bff)])
-    let c = land.stones(0, middle, [.jelly(0x3cc5ff), .jelly(0xff9960)])
-    let d = land.stones(west, northWest, [.jelly(0xff9960), .foam])
-    let e = land.stones(east, northEast, [.jelly(0xd27bff), .foam])
-    let f = land.stones(northWest, north, [.pudding, .jelly(0x3cc5ff), .pudding])
-    let g = land.stones(northEast, north, [.slime(0x61e6a2), .jelly(0x3cc5ff), .slime(0x61e6a2)])
-    // Something to climb on every side.
-    land.hill(-7, 17, [4.8, 3], on: 0)
-    land.cake(8, 22, 3.4, 2)
-    land.pad(4.4, 24.4, 0.6, .pudding)
-    let westTop = land.hill(-34, 6, [7, 5, 3], on: 1)
-    let eastTop = land.cake(35, 4, 4.4, 3.3)
-    land.pad(30.2, 7, 1.8, .jelly(0xd27bff))
-    let middleTop = land.hill(0, -18, [6, 4.2, 2.6], on: 2.2)
-    let westPeak = land.cake(-37, -30, 4.6, 7.2)
-    land.pad(-32, -26.2, 5.2, .pudding)
-    let eastPeak = land.hill(36, -31, [6.5, 4.6, 2.8], on: 4.2)
-    let summit = land.hill(0, -50, [9, 7.2, 5.4], on: 6)
-    let step = land.pad(-48.6, -29, 6.2, .foam)
-    let secret = land.pad(-52.8, -26.1, 8.2, .macaron(0xffd24f), 1.5)
+    let start = land.cake(0, 25, 9, 0)
+    let pools = [
+      land.cake(-11, 9, 6, 3), land.cake(3, -3, 6, 6), land.cake(16, -18, 6, 9),
+      land.cake(0, -31, 6, 12), land.cake(-17, -42, 6, 15),
+    ]
+    let finish = land.cake(-6, -59, 8, 18)
+    let blue = Footing.jelly(0x30dbfa), pink = Footing.jelly(0xff79bc)
+    let route = [start] + pools + [finish]
+    var movers = [Int: Mover]()
+    var targets = [Int]()
+    for (i, edge) in zip(route, route.dropFirst()).enumerated() {
+      let from = land.surfaces[edge.0], to = land.surfaces[edge.1]
+      let direction = simd_normalize(to.center - from.center)
+      let stones = land.stones(edge.0, edge.1, i == 0 ? [blue] : [blue, pink])
+      if i > 0 {
+        movers[stones[1]] = .init(
+          sway: .init(-direction.y, 0.48, direction.x), period: 4.6, phase: Float(i))
+        targets.append(land.pad(from.center.x, from.center.y, from.height + 0.55, pink))
+      }
+    }
 
-    land.foe(.mochi, 3, 15, 2.6)
-    land.foe(.mochi, -26, 12, 2.4)
-    land.foe(.konpeito, 26, 2, 1.2)
-    land.foe(.mochi, 7, -12, 2)
-    land.foe(.konpeito, -29, -33, 1.2)
-    land.foe(.mochi, 28, -25, 2.2)
-    land.ghost(over: g[1])
-    land.iron(0, -38, .init(3, 0))
-    land.foe(.konpeito, -7, 28, 1.3)
-    land.foe(.mochi, 38, 12, 2)
-    land.foe(.konpeito, -8, -21, 0.8)
-    land.ghost(over: f[1])
-    land.foe(.mochi, -11, -53, 0.9)
-    land.foe(.mochi, 10.5, -53, 1.2)
-    land.ghost(over: step)
-
-    land.tree(0xba94ef, [(11, 29), (-12, 25), (-40, 14), (40, -3), (42, -24), (-9, -42.5)])
-    land.tree(0x83d9f1, [(-4, 33), (12, 12), (-24, 3), (24, 11), (29, -37), (9, -42.5)])
-    land.tree(0xff909c, [(-38, -1), (-8, -10), (9, -20), (-27, -21), (-41, -22), (12, -47)])
-    land.tree(0xffaec1, [(6, 8), (-13, 14), (-30, 17), (33, 16), (-34, -37), (-12, -47)])
+    // A side stream leads to the secret, then rejoins the main climb.
+    let lagoon = land.cake(-21, -11, 7.4, 6)
+    let bank = land.cake(-18, -27, 5, 9)
+    land.stones(pools[0], lagoon, [.foam, blue])
+    land.stones(lagoon, bank, [pink])
+    land.stones(bank, pools[3], [blue, .foam])
+    land.pad(-31.7, -11, 7.3, .foam)
+    let secret = land.pad(-36, -13, 9.2, .macaron(0xffd24f), 1.5)
+    land.foe(.mochi, 3, 25, 2.1)
+    land.foe(.mochi, -8, 10, 1.1)
+    land.foe(.konpeito, 6, -2, 0.85)
+    land.foe(.mochi, 19, -17, 1.2)
+    land.foe(.konpeito, 2, -34, 1.1)
+    land.foe(.mochi, -20, -40, 1.3)
+    land.foe(.mochi, -22, -12, 2.1)
+    land.iron(-18, -27, .init(1.8, 0))
+    land.iron(-6, -56, .init(3.4, 0))
+    land.tree(0x77eefa, [(-6, 26), (-15, 11), (1, 1), (20, -20), (-4, -33), (-21, -44)])
+    land.tree(0xff99d6, [(6, 29), (-25, -15), (-11, -62), (-1, -62)])
     return Stage(
-      id: .jelly, name: "ぷるぷるゼリー渓谷", intro: "動くゼリーに飛び乗って、谷のてっぺんを目指そう！",
+      id: .jelly, name: "ぷるぷる滝のぼり", intro: "ピンクの輪に着地！ ゼリーで長押しすると大ジャンプ",
       price: 1,
       theme: Theme(
-        sea: 0xb79bf2, foam: 0xe6d6ff, sky: 0xffc9e3, haze: 0xffe2ee, hills: [0xc9a2ee, 0xf3a6cf],
-        cakes: [0xd78fb0, 0xc58bd0, 0xe8a5b7], icing: [0x8fe3d0, 0xb9a5ff, 0x7fd4ff, 0xffa9cf],
-        sun: 0xfff0e6),
-      spawn: .init(0, 31), surfaces: land.surfaces,
-      movers: [
-        a[0]: .init(sway: .init(0, 0.8, 0), period: 5), b[0]: .init(sway: .init(0, 0, 2), period: 5),
-        c[0]: .init(sway: .init(2.2, 0, 0), period: 5.5),
-        c[1]: .init(sway: .init(-2.2, 0, 0), period: 5.5),
-        d[0]: .init(sway: .init(0, 0.9, 0), period: 5), e[0]: .init(sway: .init(1.8, 0, 0), period: 4.6),
-        f[1]: .init(sway: .init(0, 1, 0), period: 4.6), g[1]: .init(sway: .init(1, 0, 1.6), period: 5),
-      ],
-      drops: [westTop, eastTop, middleTop, westPeak, eastPeak],
-      foes: land.foes, trees: land.trees, goal: .star, summit: summit, secret: secret,
-      paths: [
-        [.init(0, 28), .init(0, 7)], [.init(-3, 21), .init(-14, 14.5)], [.init(3, 18.5), .init(14, 14)],
-        [.init(-28, 1), .init(-32, -3)], [.init(28, -1), .init(32, -5)],
-        [.init(-26, -32), .init(-24, -33)], [.init(26, -33), .init(24, -34.5)],
-      ])
+        sea: 0x4084c6, foam: 0x96f2ff, sky: 0xffc9e3, haze: 0xffe2ee, hills: [0xc9a2ee, 0xf3a6cf],
+        cakes: [0x4da0d7, 0x967de3], icing: [0x8cefe8, 0xb9a5ff, 0x7fd4ff], sun: 0xfff0e6),
+      spawn: .init(0, 30), surfaces: land.surfaces, movers: movers, drops: targets,
+      foes: land.foes, trees: land.trees, goal: .berry, summit: finish, secret: secret,
+      paths: [[.init(0, 28), .init(-4, 19)]],
+      lessons: [lagoon: "滝の裏に寄り道。白い泡の先に何か光ってる！"])
   }()
 }
 
-// MARK: Course 3, a slippery mountain
+// MARK: Course 3, an S-shaped downhill slalom
 
 extension Stage {
   static let ice: Stage = {
     var land = Land()
-    land.cake(0, 14, 19, 0)
-    let foot = land.cake(0, -26, 25, 0.55)
-    let low = land.cake(0, -28, 18, 4.1)
-    let high = land.cake(0, -29, 12.5, 7.9)
-    let summit = land.cake(0, -30, 7.5, 11.6)
-    land.road(around: low, from: -14, to: -48, rising: 0.55, width: 2.7)
-    land.road(around: high, from: 270, to: 200, rising: 4.1, width: 2.5)
-    land.road(around: summit, from: 150, to: 50, rising: 7.9, width: 2.3)
-    // Floes drift around the mountain, each a little higher than the last.
-    let e1 = land.cake(37, -4, 9, 1.4)
-    let e2 = land.cake(45, -29, 8.5, 3)
-    let e3 = land.cake(32, -51, 8, 4.6)
-    land.stones(0, e1, [.jelly(0x9defff), .foam])
-    let s1 = land.stones(e1, e2, [.foam, .jelly(0x9defff)])
-    let s2 = land.stones(e2, e3, [.jelly(0x9defff), .foam])
-    land.stones(e3, low, [.foam, .jelly(0x9defff)])
-    let w1 = land.cake(-38, -6, 9.5, 1.6)
-    let w2 = land.cake(-42, -34, 8, 3.4)
-    land.stones(0, w1, [.foam, .jelly(0x9defff), .foam])
-    let s3 = land.stones(w1, w2, [.jelly(0x9defff), .foam])
-    // Snowdrifts.
-    land.hill(9, 10, [5.5, 3.6], on: 0)
-    land.cake(-9, 12, 3.8, 2)
-    let eastTop = land.hill(39, -4, [5.4, 3.6, 2.2], on: 1.4)
-    let westTop = land.cake(-40, -7, 4.2, 3.6)
-    let ledge = land.pad(9.5, -15.4, 4.7, .macaron(0xff9ec4), 1.3)
-    land.pad(-5, -17.5, 4.7, .foam, 1.2)
-    let step = land.pad(-51.8, -38, 5, .foam)
-    let secret = land.pad(-55.6, -41.3, 7, .macaron(0xffd24f), 1.5)
-
-    land.foe(.mochi, 0, 8, 2.6)
-    land.foe(.konpeito, 34, 1.5, 1)
-    land.foe(.mochi, 46, -31, 2.4)
-    land.foe(.konpeito, 32, -52, 1.6)
-    land.iron(6, -13, .init(2, 0.2))
-    land.foe(.mochi, -42, -33, 2.4)
-    land.ghost(over: s1[1])
-    land.foe(.mochi, -8, 22, 2.2)
-    land.foe(.konpeito, 10, 20, 1.4)
-    land.iron(13, -8, .init(2.4, -0.8))
-    land.foe(.mochi, -33, -1, 1.6)
-    land.ghost(over: s2[0])
-    land.ghost(over: s3[1])
-    land.foe(.mochi, 14.8, -30, 0.9)
-    land.foe(.konpeito, 4, -19, 0.5)
-
-    land.tree(0x83d9f1, [(5, 29), (-13, 24), (-16, 8), (33, -9), (50, -25), (28, -55), (-45, -38.5)])
-    land.tree(0xffffff, [(-5, 29), (14, 22), (15.5, 5), (-3, 1), (43, -35), (36, -47), (-32, -10)])
-    land.tree(0xc9e6ff, [(21, -18), (-22, -20), (-23, -30), (22, -36), (3.4, -35.4), (-3.4, -35.4)])
-    _ = foot
+    var gates = [Int]()
+    var line = [GroundPoint]()
+    for i in 0...26 {
+      let x = 11 * sin(Float(i) * .pi / 8)
+      let z = 40 - Float(i) * 4.6
+      let gate = i % 5 == 3
+      let radius: Float = i == 0 || i == 26 ? 6.9 : gate ? 4.45 : 4.25
+      let key = land.cake(x, z, radius, Float(26 - i) * 0.5, plain: !gate)
+      line.append(.init(x, z))
+      if gate { gates.append(key) }
+      if i % 5 == 1 && i > 1 && i < 26 {
+        land.iron(x, z - 0.7, .init(1.9, 0))
+      }
+    }
+    let finish = line.count - 1
+    // A snow shelf beside the outside of the second turn.
+    let shelf = land.cake(-22, -15.2, 5.2, 7.5)
+    land.pad(-29.8, -15.2, 8.8, .foam)
+    let secret = land.pad(-34, -17.2, 10.4, .macaron(0xffd24f), 1.5)
+    land.foe(.mochi, -22, -15, 2)
+    land.foe(.konpeito, -12.6, -79.6, 0.8)
+    land.tree(0x9defff, [(-4, 42), (4, 42), (-23, -19), (-7, -83), (-11.9, -83)])
     return Stage(
-      id: .ice, name: "しゃりしゃりアイス山", intro: "氷はつるつる！ 早めにブレーキして頂上へ登ろう",
+      id: .ice, name: "しゃりしゃり氷の大回転", intro: "山頂から一気に滑ろう！ 旗の間を5か所通過しよう",
       price: 2,
       theme: Theme(
-        sea: 0x8fc4ee, foam: 0xeefaff, sky: 0xc3d4fb, haze: 0xe6eeff, hills: [0xd8e8fb, 0xb9d3f4],
-        cakes: [0xc5d7ee, 0xb6c8e8, 0xd6dff2], icing: [0xf2fbff, 0xbfeaff, 0xd9d6ff, 0xffe3f1],
+        sea: 0x8fc4ee, foam: 0xeefaff, sky: 0x92cafa, haze: 0xe6eeff, hills: [0xd8e8fb, 0xb9d3f4],
+        cakes: [0x709ace, 0x88bfe1], icing: [0xdffaff, 0xafdeff, 0xc1efff],
         sun: 0xf4f6ff, shade: 0xd8e4ff, weather: .snow),
-      spawn: .init(0, 28), surfaces: land.surfaces, drops: [eastTop, e3, westTop, w2, ledge],
-      foes: land.foes, trees: land.trees, goal: .star, summit: summit, secret: secret,
-      paths: [
-        [.init(0, 25), .init(0, 12)], [.init(0, 4), .init(-4, -8)], [.init(10, 15), .init(17, 8)],
-        [.init(-12, 17), .init(-17, 7)],
-      ], grip: 4.6)
+      spawn: .init(0, 43), surfaces: land.surfaces, drops: gates,
+      foes: land.foes, trees: land.trees, goal: .berry, summit: finish, secret: secret,
+      paths: [line], lessons: [shelf: "コースの外に隠しルート！ 泡に乗ってみよう"], grip: 4.6)
   }()
 }
+
 
 // MARK: Course 4, hot chocolate
 
@@ -550,6 +513,11 @@ extension Stage {
     let step = land.pad(41.6, -41.5, 7, .foam)
     let secret = land.pad(45.7, -38.5, 8.8, .macaron(0xffd24f), 1.5)
 
+    let seals = [westTop, eastTop, westPeak, eastPeak, northTop].map { key in
+      let top = land.surfaces[key]
+      return land.pad(top.center.x, top.center.y, top.height + 0.56, .wax)
+    }
+
     land.iron(1, 17, .init(2.4, 0))
     land.foe(.konpeito, -10, -4, 1.4)
     land.foe(.mochi, -29, -2, 2)
@@ -570,7 +538,7 @@ extension Stage {
     land.tree(0xff849d, [(9, 29), (-34, 1), (28, -11), (-23, -43), (23, -44), (-14, -6)])
     land.tree(0xffd08a, [(10.5, 17), (-30, -13), (6, -60.5), (-6, -60.5), (12, -24.5)])
     return Stage(
-      id: .chocolate, name: "とろとろチョコ火山", intro: "あつあつチョコの海！ 落ちるとハートが減るよ",
+      id: .chocolate, name: "とろとろチョコ火山", intro: "5つの封印を踏み割ろう！ チョコの海に落ちるとダメージ",
       price: 4,
       theme: Theme(
         sea: 0x6b2f1c, foam: 0xd9793b, sky: 0xffb27a, haze: 0xffc99a, cloud: 0xffe0c2,
@@ -583,8 +551,8 @@ extension Stage {
         c[1]: .init(sway: .init(1.5, 0, 0), period: 4.8), d[1]: .init(sway: .init(0, 0.8, 0), period: 4.4),
         e[1]: .init(sway: .init(0, 0.8, 0), period: 4.4),
       ],
-      drops: [westTop, eastTop, westPeak, eastPeak, northTop],
-      foes: land.foes, trees: land.trees, goal: .star, summit: summit, secret: secret,
+      drops: seals,
+      foes: land.foes, trees: land.trees, goal: .berry, summit: summit, secret: secret,
       paths: [
         [.init(0, 28), .init(0, 10.5)], [.init(0, 2), .init(4, -2)],
         [.init(-12, -11), .init(-16, -10)], [.init(13, -10.5), .init(16, -10)],
@@ -592,78 +560,106 @@ extension Stage {
   }()
 }
 
-// MARK: Course 5, light as candyfloss
+// MARK: Course 5, a planet with five orbiting routes
 
 extension Stage {
   static let night: Stage = {
     var land = Land()
-    land.cake(0, 20, 13, 1)
-    let west = land.cake(-31, 4, 11, 3)
-    let east = land.cake(31, 4, 11, 3.4)
-    let middle = land.cake(0, -13, 12, 5.2)
-    let northWest = land.cake(-34, -33, 11, 7.4)
-    let northEast = land.cake(34, -34, 11, 7.8)
-    let north = land.cake(0, -51, 12, 11)
-    let court = land.cake(0, -84, 12.5, 14.1)
-    let summit = land.cake(0, -84, 7.15, 14.6)
-    let puff = Footing.jelly(0x8fb4ff), plum = Footing.jelly(0xd58bff)
-    land.stones(0, west, [puff, .foam])
-    land.stones(0, east, [puff, .foam])
-    let a = land.stones(0, middle, [puff, puff])
-    let b = land.stones(west, northWest, [.foam, plum, .foam])
-    let c = land.stones(east, northEast, [.foam, plum, .foam])
-    let d = land.stones(northWest, north, [plum, .foam, plum])
-    let e = land.stones(northEast, north, [plum, .foam, plum])
-    let f = land.stones(north, court, [.pudding, puff])
-    // Towers that suit long, floating jumps.
-    land.cake(6.5, 18, 3.4, 3.6)
-    let westTop = land.cake(-33, 3, 4, 6.2)
-    let eastTop = land.hill(33, 3, [6, 4.2, 2.6], on: 3.4)
-    let middleTop = land.cake(0, -15, 4.4, 8.2)
-    let westPeak = land.hill(-36, -35, [6, 4.2, 2.6], on: 7.4)
-    let eastPeak = land.cake(36, -36, 4, 11)
-    land.hill(0, -53, [5.5, 3.6], on: 11)
-    let step = land.pad(-49.6, -36.5, 9.6, .foam)
-    let secret = land.pad(-54.9, -32.7, 12.2, .macaron(0xffd24f), 1.6)
-
-    land.foe(.mochi, -5, 17, 2.4)
-    land.foe(.konpeito, -26, 9, 1.4)
-    land.foe(.mochi, 26, 9, 2)
-    land.iron(0, -5.5, .init(3, 0))
-    land.ghost(over: b[1])
-    land.ghost(over: c[1])
-    land.foe(.mochi, -28, -29, 2)
-    land.foe(.konpeito, 29, -30, 1.2)
-    land.foe(.konpeito, 7.5, -47, 1.2)
-    land.foe(.mochi, -8, -16, 1.6)
-    land.ghost(over: d[1])
-    land.ghost(over: e[1])
-    land.foe(.mochi, -7.5, -48, 1.6)
-    land.iron(0, -74.2, .init(2.4, 0))
-
-    land.tree(0xba94ef, [(-8, 27), (-38, 9), (38, 10), (-41, -28), (9, -20), (8, -58.5), (-4.86, -88.25)])
-    land.tree(0x83d9f1, [(9, 27), (-26, -3), (26, -3), (41, -29), (-9, -8), (-8, -58.5), (4.86, -88.25)])
-    land.tree(0xffb0dc, [(-10, 13), (-31, 13), (31, 13.5), (-30, -41), (29, -41), (9, -7.5)])
+    land.cake(0, 27, 7, 2)
+    let planet = land.cake(0, 0, 10, 5)
+    let blue = Footing.jelly(0x8fb4ff), plum = Footing.jelly(0xd58bff)
+    var moons = [0], movers = [Int: Mover]()
+    for i in 1...4 {
+      let a = Float(i) * 2 * .pi / 5
+      let x = 27 * sin(a), z = 27 * cos(a)
+      let moon = land.cake(x, z, 7, abs(i * 2 - 5) == 1 ? 8 : 5)
+      moons.append(moon)
+      land.foe(i % 2 == 0 ? .konpeito : .mochi, x + 3, z + 2, 1.4)
+      land.tree(0xffd488, [(x - 4.9, z + 2)])
+    }
+    for (i, moon) in moons.enumerated() {
+      let stones = land.stones(planet, moon, [plum, .foam])
+      let a = Float(i) * 2 * .pi / 5
+      movers[stones[0]] = .init(
+        sway: .init(1.25 * cos(a), 0, -1.25 * sin(a)), period: 6, phase: a,
+        orbit: .init(0.55 * sin(a), 0.38, 0.55 * cos(a)))
+    }
+    let court = land.cake(0, -42, 9, 11)
+    for moon in [moons[2], moons[3]] {
+      let crossing = land.stones(moon, court, [blue, .foam])
+      land.ghost(over: crossing[1])
+    }
+    // A longer leap connects the outside of the two eastern moons.
+    let shortcut = land.cake(26, -9, 4, 7)
+    land.stones(moons[1], shortcut, [.foam])
+    land.stones(shortcut, moons[2], [plum])
+    land.pad(33, -9, 9, blue)
+    let secret = land.pad(39, -9, 11.5, .macaron(0xffd24f), 1.5)
+    land.iron(0, 4, .init(4.4, 0))
+    land.foe(.mochi, -4, -2, 2)
+    land.foe(.konpeito, 4, -2, 1.4)
+    land.tree(0x8fe0ff, [(-4.8, 26), (4.8, 26), (0, -7)])
     return Stage(
-      id: .night, name: "ふわふわ星空の城", intro: "体がふわふわ！ 星空の頂上でカチコチ王と決着だ",
+      id: .night, name: "星めぐりの天空城", intro: "ふわっと飛んで、月のしずくを5つ集めよう",
       price: 7,
       theme: Theme(
-        sea: 0x4a4391, foam: 0x8d83d8, sky: 0x2c2a66, haze: 0x5b51a3, cloud: 0x8f86d6,
-        hills: [0x564cA0, 0x6a5cb8], cakes: [0xa08bd0, 0x8f7cc6, 0xb79bd8],
+        sea: 0x211c50, foam: 0xffea94, sky: 0x2c2a66, haze: 0x5b51a3, cloud: 0x8f86d6,
+        hills: [0x564ca0, 0x6a5cb8], cakes: [0x5a4db1, 0x7865bd, 0x564b9e],
         icing: [0x9fb4ff, 0xe3a8ff, 0x8fe0ff, 0xffb0dc], sun: 0xdfe3ff, shade: 0xb9b4ff,
         brightness: 0.86, weather: .stars),
-      spawn: .init(0, 29), surfaces: land.surfaces,
-      movers: [
-        a[0]: .init(sway: .init(1.8, 0, 0), period: 5.6), a[1]: .init(sway: .init(0, 1, 0), period: 5),
-        b[1]: .init(sway: .init(0, 1.2, 0), period: 5), c[1]: .init(sway: .init(2, 0, 0), period: 5),
-        d[1]: .init(sway: .init(0, 0, 1.8), period: 5), e[1]: .init(sway: .init(0, 1.2, 0), period: 5),
-        f[1]: .init(sway: .init(2, 0, 0), period: 5.2),
-      ],
-      drops: [westTop, eastTop, middleTop, westPeak, eastPeak],
-      foes: land.foes, trees: land.trees, goal: .king, summit: summit, secret: secret,
-      paths: [
-        [.init(0, 26), .init(0, 9)], [.init(-5, 22), .init(-11.5, 15)], [.init(4, 23), .init(11.5, 15)],
-        [.init(0, -60), .init(0, -62)], [.init(0, -73), .init(0, -76)],
-      ], gravity: 15, floating: true, fury: 1.2)
+      spawn: .init(0, 31.5), surfaces: land.surfaces, movers: movers, drops: moons,
+      foes: land.foes, trees: land.trees, goal: .king, summit: court, secret: secret,
+      gravity: 15, lessons: [planet: "紫の足場は小さく周回するよ。左右の月の奥に天空城があるよ"],
+      floating: true, fury: 1.2)
   }()
+}
+
+// Draw the course itself inside the portal, including locked courses. Reuse the
+// gameplay coordinates so moving a route never leaves the artwork out of date.
+extension Stage {
+  func drawCourse(in context: CGContext, diameter: CGFloat) {
+    let half = diameter * 0.5
+    var low = spawn, high = spawn
+    for s in surfaces {
+      low = simd_min(low, s.center - s.radius)
+      high = simd_max(high, s.center + s.radius)
+    }
+    let center = (high + low) / 2
+    let extent = surfaces.map { simd_distance(center, $0.center) + $0.radius }.max() ?? 1
+    let scale = 0.89 * half / CGFloat(extent)
+    func disk(_ point: GroundPoint, _ r: CGFloat, _ color: Int, down: CGFloat = 0) {
+      let p = point - center
+      let x = half + CGFloat(p.x) * scale
+      let y = half + CGFloat(p.y) * scale + down
+      context.setFillColor(tint(color).cgColor)
+      context.fillEllipse(in: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r))
+    }
+    context.saveGState()
+    let bounds = CGRect(x: 0, y: 0, width: diameter, height: diameter)
+    context.addEllipse(in: bounds)
+    context.clip()
+    let colors = [tint(theme.sea).cgColor, tint(theme.hills[0]).cgColor] as CFArray
+    if let gradient = CGGradient(colorsSpace: nil, colors: colors, locations: [0, 1]) {
+      context.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: half, y: diameter),
+                                 options: .drawsAfterEndLocation)
+    }
+    let sorted = surfaces.indices.sorted { surfaces[$0].height < surfaces[$1].height }
+    for i in sorted {
+      let s = surfaces[i]
+      let radius = max(half * 0.024, scale * CGFloat(s.radius))
+      let shade = theme.cakes[i % theme.cakes.count]
+      disk(s.center, radius, shade, down: half * 0.034)
+      disk(s.center, radius, 0xfff4e2)
+      disk(s.center, radius * 0.92, s.candy == nil ? theme.icing[i % theme.icing.count] : 0xff8fc6)
+    }
+    for key in drops {
+      disk(surfaces[key].center, half * 0.063, 0x893c42)
+      disk(surfaces[key].center, half * 0.047, 0xffd02f)
+    }
+    disk(spawn, half * 0.06, 0xffffff)
+    disk(spawn, half * 0.043, 0x264596)
+    disk(surfaces[summit].center, half * 0.081, 0xffffff)
+    disk(surfaces[summit].center, half * 0.061, 0xff3869)
+    context.restoreGState()
+  }
 }

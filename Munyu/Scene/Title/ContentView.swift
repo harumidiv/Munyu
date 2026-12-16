@@ -33,7 +33,7 @@ struct ContentView: View {
   @AppStorage("playStairs") private var stairs = false
   @AppStorage("quiet") private var quiet = false
   @AppStorage("stage") private var saved = ""
-  private var stage: Stage.ID { Stage.ID(rawValue: saved) ?? StarBook.opening() }
+  private var stage: Stage.ID { Stage.ID(rawValue: saved) ?? BerryBook.opening() }
 
   var body: some View {
     if stairs {
@@ -48,6 +48,11 @@ struct ContentView: View {
       .id(stage)
         .ignoresSafeArea()
         .statusBarHidden()
+        .task {
+          // The consent dialogs need a window that is already on screen.
+          try? await Task.sleep(for: .seconds(1))
+          RewardedAdManager.shared.start()
+        }
     }
   }
 }

@@ -10,6 +10,7 @@
 		0D048FD3227897DD00852FFA /* Difficulty.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D048FD2227897DD00852FFA /* Difficulty.swift */; };
 		0D54E6AC227462B100AADEA2 /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 0D54E6AA227462B100AADEA2 /* Main.storyboard */; };
 		0D54E6AE227462B300AADEA2 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 0D54E6AD227462B300AADEA2 /* Assets.xcassets */; };
+		AE70E2220000000000000008 /* Models in Resources */ = {isa = PBXBuildFile; fileRef = AE70E1110000000000000008 /* Models */; };
 		0D54E6B1227462B300AADEA2 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 0D54E6AF227462B300AADEA2 /* LaunchScreen.storyboard */; };
 		0D54E6BC227462B300AADEA2 /* MunyuTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D54E6BB227462B300AADEA2 /* MunyuTests.swift */; };
 		0D54E6C7227462B300AADEA2 /* MunyuUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D54E6C6227462B300AADEA2 /* MunyuUITests.swift */; };
@@ -39,7 +40,9 @@
 		AE70E2220000000000000002 /* CandyIsland.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE70E1110000000000000002 /* CandyIsland.swift */; };
 		AE70E2220000000000000003 /* IslandCast.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE70E1110000000000000003 /* IslandCast.swift */; };
 		AE70E2220000000000000004 /* Miniature.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE70E1110000000000000004 /* Miniature.swift */; };
+		AE70E2220000000000000007 /* ModelLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE70E1110000000000000007 /* ModelLibrary.swift */; };
 		AE70E2220000000000000005 /* SweetFoe.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE70E1110000000000000005 /* SweetFoe.swift */; };
+		AE70E2220000000000000009 /* Story.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE70E1110000000000000009 /* Story.swift */; };
 		AE70E2220000000000000006 /* Stage.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE70E1110000000000000006 /* Stage.swift */; };
 /* End PBXBuildFile section */
 
@@ -65,6 +68,7 @@
 		0D54E6A3227462B100AADEA2 /* Munyu.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Munyu.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		0D54E6AB227462B100AADEA2 /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/Main.storyboard; sourceTree = "<group>"; };
 		0D54E6AD227462B300AADEA2 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		AE70E1110000000000000008 /* Models */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Models; sourceTree = "<group>"; };
 		0D54E6B0227462B300AADEA2 /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		0D54E6B2227462B300AADEA2 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		0D54E6B7227462B300AADEA2 /* MunyuTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MunyuTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -99,7 +103,9 @@
 		AE70E1110000000000000002 /* CandyIsland.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CandyIsland.swift; sourceTree = "<group>"; };
 		AE70E1110000000000000003 /* IslandCast.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IslandCast.swift; sourceTree = "<group>"; };
 		AE70E1110000000000000004 /* Miniature.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Miniature.swift; sourceTree = "<group>"; };
+		AE70E1110000000000000007 /* ModelLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelLibrary.swift; sourceTree = "<group>"; };
 		AE70E1110000000000000005 /* SweetFoe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SweetFoe.swift; sourceTree = "<group>"; };
+		AE70E1110000000000000009 /* Story.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Story.swift; sourceTree = "<group>"; };
 		AE70E1110000000000000006 /* Stage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Stage.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -160,6 +166,7 @@
 				0DFD6952227555D2000DBD93 /* Extension */,
 				0D54E6D62275537E00AADEA2 /* Scene */,
 				0D54E6AD227462B300AADEA2 /* Assets.xcassets */,
+				AE70E1110000000000000008 /* Models */,
 				0D54E6AA227462B100AADEA2 /* Main.storyboard */,
 				0D54E6AF227462B300AADEA2 /* LaunchScreen.storyboard */,
 				0D54E6B2227462B300AADEA2 /* Info.plist */,
@@ -225,7 +232,9 @@
 				AE70E1110000000000000000 /* Footing.swift */,
 				AE70E1110000000000000005 /* SweetFoe.swift */,
 				AE70E1110000000000000006 /* Stage.swift */,
+				AE70E1110000000000000009 /* Story.swift */,
 				AE70E1110000000000000004 /* Miniature.swift */,
+				AE70E1110000000000000007 /* ModelLibrary.swift */,
 				AE70E1110000000000000001 /* Adventure.swift */,
 				AE70E1110000000000000003 /* IslandCast.swift */,
 				AE70E1110000000000000002 /* CandyIsland.swift */,
@@ -388,6 +397,7 @@
 			files = (
 				0D54E6B1227462B300AADEA2 /* LaunchScreen.storyboard in Resources */,
 				0D54E6AE227462B300AADEA2 /* Assets.xcassets in Resources */,
+				AE70E2220000000000000008 /* Models in Resources */,
 				0D54E6AC227462B100AADEA2 /* Main.storyboard in Resources */,
 				0DFD69502275559C000DBD93 /* monyu.mp3 in Resources */,
 				0DFD69512275559C000DBD93 /* kan.mp3 in Resources */,
@@ -421,7 +431,9 @@
 				AE70E2220000000000000000 /* Footing.swift in Sources */,
 				AE70E2220000000000000005 /* SweetFoe.swift in Sources */,
 				AE70E2220000000000000006 /* Stage.swift in Sources */,
+				AE70E2220000000000000009 /* Story.swift in Sources */,
 				AE70E2220000000000000004 /* Miniature.swift in Sources */,
+				AE70E2220000000000000007 /* ModelLibrary.swift in Sources */,
 				AE70E2220000000000000001 /* Adventure.swift in Sources */,
 				AE70E2220000000000000003 /* IslandCast.swift in Sources */,
 				AE70E2220000000000000002 /* CandyIsland.swift in Sources */,
