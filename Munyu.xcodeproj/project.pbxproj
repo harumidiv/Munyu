@@ -27,13 +27,6 @@
 		0DFD6968227694E8000DBD93 /* CGPoint+Addition.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DFD6967227694E8000DBD93 /* CGPoint+Addition.swift */; };
 		49C8DBE22E7A83870071CC9B /* MunyuApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49C8DBE12E7A83870071CC9B /* MunyuApp.swift */; };
 		49C8DBE42E7A83890071CC9B /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49C8DBE32E7A83890071CC9B /* ContentView.swift */; };
-		AE70E2220000000000000000 /* Footing.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE70E1110000000000000000 /* Footing.swift */; };
-		AE70E2220000000000000005 /* SweetFoe.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE70E1110000000000000005 /* SweetFoe.swift */; };
-		AE70E2220000000000000006 /* Stage.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE70E1110000000000000006 /* Stage.swift */; };
-		AE70E2220000000000000004 /* Miniature.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE70E1110000000000000004 /* Miniature.swift */; };
-		AE70E2220000000000000001 /* Adventure.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE70E1110000000000000001 /* Adventure.swift */; };
-		AE70E2220000000000000003 /* IslandCast.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE70E1110000000000000003 /* IslandCast.swift */; };
-		AE70E2220000000000000002 /* CandyIsland.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE70E1110000000000000002 /* CandyIsland.swift */; };
 		49C8DC512E7AEB6C0071CC9B /* GameCenterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49C8DC502E7AEB6C0071CC9B /* GameCenterView.swift */; };
 		49EF5314257B3AE4001396C8 /* GameKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 49EF5313257B3AE4001396C8 /* GameKit.framework */; };
 		A1C0DE01000000000000000B /* Caterpillar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0DE01000000000000000A /* Caterpillar.swift */; };
@@ -41,6 +34,13 @@
 		A1C0DE03000000000000000B /* MunyuArt.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0DE03000000000000000A /* MunyuArt.swift */; };
 		A1C0DE04000000000000000B /* AdManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0DE04000000000000000A /* AdManager.swift */; };
 		A1C0DE10000000000000000B /* GoogleMobileAds in Frameworks */ = {isa = PBXBuildFile; productRef = A1C0DE10000000000000000C /* GoogleMobileAds */; };
+		AE70E2220000000000000000 /* Footing.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE70E1110000000000000000 /* Footing.swift */; };
+		AE70E2220000000000000001 /* Adventure.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE70E1110000000000000001 /* Adventure.swift */; };
+		AE70E2220000000000000002 /* CandyIsland.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE70E1110000000000000002 /* CandyIsland.swift */; };
+		AE70E2220000000000000003 /* IslandCast.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE70E1110000000000000003 /* IslandCast.swift */; };
+		AE70E2220000000000000004 /* Miniature.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE70E1110000000000000004 /* Miniature.swift */; };
+		AE70E2220000000000000005 /* SweetFoe.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE70E1110000000000000005 /* SweetFoe.swift */; };
+		AE70E2220000000000000006 /* Stage.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE70E1110000000000000006 /* Stage.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -87,13 +87,6 @@
 		0DFD6967227694E8000DBD93 /* CGPoint+Addition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CGPoint+Addition.swift"; sourceTree = "<group>"; };
 		49C8DBE12E7A83870071CC9B /* MunyuApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MunyuApp.swift; sourceTree = "<group>"; };
 		49C8DBE32E7A83890071CC9B /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
-		AE70E1110000000000000000 /* Footing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Footing.swift; sourceTree = "<group>"; };
-		AE70E1110000000000000005 /* SweetFoe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SweetFoe.swift; sourceTree = "<group>"; };
-		AE70E1110000000000000006 /* Stage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Stage.swift; sourceTree = "<group>"; };
-		AE70E1110000000000000004 /* Miniature.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Miniature.swift; sourceTree = "<group>"; };
-		AE70E1110000000000000001 /* Adventure.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Adventure.swift; sourceTree = "<group>"; };
-		AE70E1110000000000000003 /* IslandCast.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IslandCast.swift; sourceTree = "<group>"; };
-		AE70E1110000000000000002 /* CandyIsland.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CandyIsland.swift; sourceTree = "<group>"; };
 		49C8DC4F2E7AE99C0071CC9B /* Munyu.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Munyu.entitlements; sourceTree = "<group>"; };
 		49C8DC502E7AEB6C0071CC9B /* GameCenterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameCenterView.swift; sourceTree = "<group>"; };
 		49EF5313257B3AE4001396C8 /* GameKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = GameKit.framework; path = System/Library/Frameworks/GameKit.framework; sourceTree = SDKROOT; };
@@ -101,6 +94,13 @@
 		A1C0DE02000000000000000A /* GameConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameConfig.swift; sourceTree = "<group>"; };
 		A1C0DE03000000000000000A /* MunyuArt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MunyuArt.swift; sourceTree = "<group>"; };
 		A1C0DE04000000000000000A /* AdManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdManager.swift; sourceTree = "<group>"; };
+		AE70E1110000000000000000 /* Footing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Footing.swift; sourceTree = "<group>"; };
+		AE70E1110000000000000001 /* Adventure.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Adventure.swift; sourceTree = "<group>"; };
+		AE70E1110000000000000002 /* CandyIsland.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CandyIsland.swift; sourceTree = "<group>"; };
+		AE70E1110000000000000003 /* IslandCast.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IslandCast.swift; sourceTree = "<group>"; };
+		AE70E1110000000000000004 /* Miniature.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Miniature.swift; sourceTree = "<group>"; };
+		AE70E1110000000000000005 /* SweetFoe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SweetFoe.swift; sourceTree = "<group>"; };
+		AE70E1110000000000000006 /* Stage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Stage.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -337,11 +337,12 @@
 		0D54E69B227462B100AADEA2 /* Project object */ = {
 			isa = PBXProject;
 			attributes = {
+				BuildIndependentTargetsInParallel = YES;
 				KnownAssetTags = (
 					New,
 				);
 				LastSwiftUpdateCheck = 1020;
-				LastUpgradeCheck = 1020;
+				LastUpgradeCheck = 2720;
 				ORGANIZATIONNAME = "佐川晴海";
 				TargetAttributes = {
 					0D54E6A2227462B100AADEA2 = {
@@ -519,6 +520,7 @@
 				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
 				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
 				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
 				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
 				CLANG_WARN_STRICT_PROTOTYPES = YES;
 				CLANG_WARN_SUSPICIOUS_MOVE = YES;
@@ -528,8 +530,10 @@
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = 24BSY9Z4H5;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu11;
 				GCC_DYNAMIC_NO_PIC = NO;
 				GCC_NO_COMMON_BLOCKS = YES;
@@ -549,6 +553,7 @@
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 			};
@@ -580,6 +585,7 @@
 				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
 				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
 				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
 				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
 				CLANG_WARN_STRICT_PROTOTYPES = YES;
 				CLANG_WARN_SUSPICIOUS_MOVE = YES;
@@ -589,8 +595,10 @@
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = 24BSY9Z4H5;
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu11;
 				GCC_NO_COMMON_BLOCKS = YES;
 				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
@@ -603,6 +611,7 @@
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				VALIDATE_PRODUCT = YES;
@@ -617,7 +626,6 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 13;
-				DEVELOPMENT_TEAM = 24BSY9Z4H5;
 				INFOPLIST_FILE = Munyu/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.adventure-games";
 				IPHONEOS_DEPLOYMENT_TARGET = "$(RECOMMENDED_IPHONEOS_DEPLOYMENT_TARGET)";
@@ -642,7 +650,6 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 13;
-				DEVELOPMENT_TEAM = 24BSY9Z4H5;
 				INFOPLIST_FILE = Munyu/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.adventure-games";
 				IPHONEOS_DEPLOYMENT_TARGET = "$(RECOMMENDED_IPHONEOS_DEPLOYMENT_TARGET)";
@@ -662,10 +669,8 @@
 		0D54E6CF227462B300AADEA2 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = 24BSY9Z4H5;
 				INFOPLIST_FILE = MunyuTests/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.6;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -684,10 +689,8 @@
 		0D54E6D0227462B300AADEA2 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = 24BSY9Z4H5;
 				INFOPLIST_FILE = MunyuTests/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.6;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -706,9 +709,7 @@
 		0D54E6D2227462B300AADEA2 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = 24BSY9Z4H5;
 				INFOPLIST_FILE = MunyuUITests/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.6;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -727,9 +728,7 @@
 		0D54E6D3227462B300AADEA2 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = 24BSY9Z4H5;
 				INFOPLIST_FILE = MunyuUITests/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.6;
 				LD_RUNPATH_SEARCH_PATHS = (
