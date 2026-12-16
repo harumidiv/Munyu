@@ -28,6 +28,7 @@
 		49C8DBE22E7A83870071CC9B /* MunyuApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49C8DBE12E7A83870071CC9B /* MunyuApp.swift */; };
 		49C8DBE42E7A83890071CC9B /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49C8DBE32E7A83890071CC9B /* ContentView.swift */; };
 		AE70E2220000000000000000 /* Footing.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE70E1110000000000000000 /* Footing.swift */; };
+		AE70E2220000000000000005 /* SweetFoe.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE70E1110000000000000005 /* SweetFoe.swift */; };
 		AE70E2220000000000000004 /* Miniature.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE70E1110000000000000004 /* Miniature.swift */; };
 		AE70E2220000000000000001 /* Adventure.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE70E1110000000000000001 /* Adventure.swift */; };
 		AE70E2220000000000000003 /* IslandCast.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE70E1110000000000000003 /* IslandCast.swift */; };
@@ -86,6 +87,7 @@
 		49C8DBE12E7A83870071CC9B /* MunyuApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MunyuApp.swift; sourceTree = "<group>"; };
 		49C8DBE32E7A83890071CC9B /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		AE70E1110000000000000000 /* Footing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Footing.swift; sourceTree = "<group>"; };
+		AE70E1110000000000000005 /* SweetFoe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SweetFoe.swift; sourceTree = "<group>"; };
 		AE70E1110000000000000004 /* Miniature.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Miniature.swift; sourceTree = "<group>"; };
 		AE70E1110000000000000001 /* Adventure.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Adventure.swift; sourceTree = "<group>"; };
 		AE70E1110000000000000003 /* IslandCast.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IslandCast.swift; sourceTree = "<group>"; };
@@ -219,6 +221,7 @@
 				49C8DBE12E7A83870071CC9B /* MunyuApp.swift */,
 				49C8DBE32E7A83890071CC9B /* ContentView.swift */,
 				AE70E1110000000000000000 /* Footing.swift */,
+				AE70E1110000000000000005 /* SweetFoe.swift */,
 				AE70E1110000000000000004 /* Miniature.swift */,
 				AE70E1110000000000000001 /* Adventure.swift */,
 				AE70E1110000000000000003 /* IslandCast.swift */,
@@ -412,6 +415,7 @@
 				0DFD69642275932D000DBD93 /* ObjectPosition.swift in Sources */,
 				49C8DBE42E7A83890071CC9B /* ContentView.swift in Sources */,
 				AE70E2220000000000000000 /* Footing.swift in Sources */,
+				AE70E2220000000000000005 /* SweetFoe.swift in Sources */,
 				AE70E2220000000000000004 /* Miniature.swift in Sources */,
 				AE70E2220000000000000001 /* Adventure.swift in Sources */,
 				AE70E2220000000000000003 /* IslandCast.swift in Sources */,

@@ -5,6 +5,8 @@ final class MunyuUITests: XCTestCase {
     func testClimbAndResume() {
         continueAfterFailure = false
         let app = XCUIApplication()
+        // The app opens on the island unless the stairs were played last.
+        app.launchArguments = ["-playStairs", "YES"]
         app.launch()
         let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))
         XCTAssertTrue(app.buttons["おまかせ"].waitForExistence(timeout: 10))

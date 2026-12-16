@@ -136,66 +136,62 @@ private struct StairView: UIViewRepresentable {
   }
 }
 
-final class Feedback {
+// Starting a player or the haptic engine activates the audio session, which can
+// block for a while. Everything below `queue` is only touched on that queue.
+final class Feedback: @unchecked Sendable {
+  /// Set and read on the main thread.
   var quiet = false {
-    didSet {
-      if quiet {
-        audio?.stop()
-        stepAudio?.stop()
-      }
-    }
+    didSet { if quiet && !oldValue { queue.async { self.silence() } } }
   }
+  private let queue = DispatchQueue(label: "munyu.feedback", qos: .userInitiated)
   private var engine: CHHapticEngine?
   private var player: CHHapticPatternPlayer?
   private var audio: AVAudioPlayer?
   private var stepAudio: AVAudioPlayer?
-  private lazy var footsteps = (0...2).map { try? AVAudioPlayer(data: Feedback.wave($0, 7)) }
-  private let shell = try? AVAudioPlayer(data: Feedback.wave(0, 4))
-  private let metal = try? AVAudioPlayer(data: Feedback.wave(0, 5))
+  private var clips = [Int: AVAudioPlayer]()
 
-  private let chargeSound = try? AVAudioPlayer(data: Feedback.wave(0, 6))
+  /// Sounds that stand apart from the three materials, by their waveform.
+  private enum Cue: Int, CaseIterable { case shell = 4, metal, charge, footstep, squish }
+  private static func key(_ material: Int, _ phase: Int) -> Int { phase * 3 + material }
 
-  func rush() {
-    play(2, 0, sound: chargeSound)
+  init() {
+    queue.async {
+      if CHHapticEngine.capabilitiesForHardware().supportsHaptics {
+        self.engine = try? CHHapticEngine()
+        self.engine?.isAutoShutdownEnabled = true
+      }
+      for phase in 0...Cue.squish.rawValue {
+        // Only the footsteps and the four basic gestures differ by material.
+        for m in 0...(phase < 4 || phase == Cue.footstep.rawValue ? 2 : 0) {
+          let clip = try? AVAudioPlayer(data: Self.wave(m, phase))
+          clip?.prepareToPlay()
+          self.clips[Self.key(m, phase)] = clip
+        }
+      }
+    }
   }
 
-  func crack() {
-    play(0, 2, sound: shell)
-  }
-
-  func clang() {
-    play(1, 2, sound: metal)
-  }
+  func rush() { play(2, 0, cue: .charge) }
+  func munyu() { play(2, 3, cue: .squish) }
+  func crack() { play(0, 2, cue: .shell) }
+  func clang() { play(1, 2, cue: .metal) }
 
   // A separate voice keeps the quiet taps from interrupting pickups and boss cues.
   func footstep(_ material: Int, strength: Float, pan: Float) {
-    guard !quiet, let clip = footsteps[material] else { return }
-    stepAudio = clip
-    clip.currentTime = 0
-    clip.volume = 0.32 + 0.2 * strength
-    clip.pan = pan
-    clip.play()
-  }
-
-  private var clips = [Int: AVAudioPlayer]()
-
-  init() {
-    if CHHapticEngine.capabilitiesForHardware().supportsHaptics {
-      engine = try? CHHapticEngine()
-      engine?.isAutoShutdownEnabled = true
-    }
-    for m in 0...2 {
-      for phase in 0...3 {
-        let clip = try? AVAudioPlayer(data: Self.wave(m, phase))
-
-        clips[m * 4 + phase] = clip
-      }
+    guard !quiet else { return }
+    queue.async {
+      guard let clip = self.clips[Self.key(material, Cue.footstep.rawValue)] else { return }
+      self.stepAudio = clip
+      clip.currentTime = 0
+      clip.volume = 0.32 + 0.2 * strength
+      clip.pan = pan
+      clip.play()
     }
   }
 
   // A sliding fundamental, wet overtones and a decaying pop.
   static func wave(_ m: Int, _ phase: Int) -> Data {
-    let duration = [0.11, 0.72, 0.17, 0.37, 0.24, 0.31, 0.43, 0.095][phase]
+    let duration = [0.11, 0.72, 0.17, 0.37, 0.24, 0.31, 0.43, 0.095, 0.36][phase]
     let n = Int(duration * 24000)
     var data = Data()
     func word(_ x: Int, _ bytes: Int = 4) {
@@ -210,6 +206,16 @@ final class Feedback {
     var angle = 0.0
     for i in 0..<n {
       let t = Double(i) / Double(n)
+      if phase == 8 {
+        // "Mu-nyu": a closed hum opens up, dips at the consonant and slides away.
+        let pitch = 235 + 215 * sin(.pi * pow(t, 0.8)) - 70 * exp(-pow((t - 0.36) * 13, 2))
+        angle += pitch * .pi / 12000
+        let open = 0.12 + 0.75 * max(0, sin(.pi * min(1, t * 1.15)))
+        let voice = sin(angle) + open * (0.5 * sin(2 * angle) + 0.26 * sin(3 * angle))
+        let dip = 1 - 0.5 * exp(-pow((t - 0.36) * 16, 2))
+        word(Int(13500 * voice * dip * min(1, t * 18) * pow(1 - t, 1.3)), 2)
+        continue
+      }
       if phase == 7 {
         let base = [320.0, 440, 238][m]
         angle += base * (0.63 + 0.85 * exp(-5 * t)) * .pi / 12000
@@ -255,16 +261,31 @@ final class Feedback {
     return data
   }
 
-  func stop() {
+  func stop() { queue.async { self.halt() } }
+
+  func play(_ m: Int, _ phase: Int) { play(m, phase, cue: nil) }
+
+  private func play(_ m: Int, _ phase: Int, cue: Cue?) {
+    let audible = !quiet
+    queue.async { self.perform(m, phase, cue: cue, audible: audible) }
+  }
+
+  // MARK: On the queue
+
+  private func silence() {
     audio?.stop()
     stepAudio?.stop()
+  }
+
+  private func halt() {
+    silence()
     try? player?.stop(atTime: 0)
   }
 
-  func play(_ m: Int, _ phase: Int, sound: AVAudioPlayer? = nil) {
-    stop()
-    if !quiet {
-      audio = sound ?? clips[m * 4 + phase]
+  private func perform(_ m: Int, _ phase: Int, cue: Cue?, audible: Bool) {
+    halt()
+    if audible {
+      audio = clips[cue.map { Self.key(0, $0.rawValue) } ?? Self.key(m, phase)]
       audio?.currentTime = 0
       audio?.pan = phase == 3 ? 0.23 : -0.14
       audio?.play()

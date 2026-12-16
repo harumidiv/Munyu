@@ -32,7 +32,7 @@ final class IslandView: SCNView {
   private let hero = SCNNode(), cameraNode = SCNNode(), shadow = SCNNode()
   private let fx = Feedback()
   private let rider = PogoRider()
-  private var enemies = [IronGuard]()
+  private var enemies = [IslandFoe]()
   private lazy var boss = IronGuard(
     center: world.kingStart, path: .zero,
     height: world.arena.height, phase: 0, king: true)
@@ -59,6 +59,9 @@ final class IslandView: SCNView {
   private var cameraHeight: Float = 0
   private var arenaWeight: Float = 0
   private var checkpoint = 0
+  /// Seconds since the rider began a press in midair.
+  private var slam: Float?
+  private var bufferedUntil = -10.0
   private var held: Double?, landed = -10.0
   private var launched = -10.0
   private var launchDepth: Float = 0
@@ -114,24 +117,9 @@ final class IslandView: SCNView {
     root.addChildNode(hero)
     hero.addChildNode(rider.node)
     rider.node.simdScale = .init(repeating: 0.89)
-    // Stay clear of the starting point, checkpoints and the spring pads.
-    let routes: [(Int, GroundPoint, GroundPoint)] = [
-      (0, .init(0, 8.01), .init(1.54, 0)),
-      (1, .init(-9.78, 4.06), .init(0.85, -0.26)),
-      (2, .init(9.53, 6.65), .init(1.4, 0.12)),
-      (4, .init(-7.56, -3.35), .init(0.3, 1.28)),
-      (5, .init(8.38, -2.56), .init(1.05, 0.45)),
-      (3, .init(0, 1.29), .init(1.56, 0)),
-      (16, .init(-19.68, 6.26), .init(0.27, 1.92)),
-      (17, .init(20.14, 6.24), .init(-0.28, 1.87)),
-      (18, .init(-19.41, -6.48), .init(1.91, 0.15)),
-      (19, .init(19.44, -6.42), .init(1.96, -0.13)),
-      (20, .init(0, -10.77), .init(1.96, 0)),
-    ]
-    for (i, route) in routes.enumerated() {
-      let enemy = IronGuard(
-        center: route.1, path: route.2, height: world.surfaces[route.0].height,
-        phase: i == 0 ? -1.2 : Float(i) * 1.8)
+    for (i, spot) in CandyIsland.foes.enumerated() {
+      let enemy = spot.spawn(
+        height: world.surfaces[spot.surface].height, phase: i == 0 ? -1.2 : Float(i) * 1.8)
       enemies.append(enemy)
       root.addChildNode(enemy.node)
     }
@@ -185,7 +173,7 @@ final class IslandView: SCNView {
         guard let self, !self.complete, !self.overview, self.tipUntil < CACurrentMediaTime(),
           self.window != nil
         else { return }
-        self.say("金の天板を踏もう！ 横から当たるとハートが減るよ", seconds: 4)
+        self.say("空中でもう一度ジャンプを押すと「むにゅプレス」！", seconds: 4)
       }
     }
     tick()
@@ -218,6 +206,11 @@ final class IslandView: SCNView {
       v.layer.shadowOffset = CGSize(width: 0, height: 3)
       v.layer.shadowOpacity = 0.13
       v.layer.shadowRadius = 4
+      if v is UILabel {
+        // A label paints its own background square; the layer keeps the corners round.
+        v.backgroundColor = .clear
+        v.layer.backgroundColor = UIColor.white.withAlphaComponent(0.88).cgColor
+      }
     }
     stick.backgroundColor = ink.withAlphaComponent(0.24)
     stick.layer.borderColor = UIColor.white.withAlphaComponent(0.88).cgColor
@@ -254,7 +247,7 @@ final class IslandView: SCNView {
     hearts.font = .systemFont(ofSize: 22, weight: .bold)
     hearts.textAlignment = .center
     hearts.textColor = tint(0xe32f56)
-    bossLabel.backgroundColor = tint(0x35223e).withAlphaComponent(0.96)
+    bossLabel.layer.backgroundColor = tint(0x35223e).withAlphaComponent(0.96).cgColor
     bossLabel.textColor = tint(0xffdb75)
     bossLabel.textAlignment = .center
     bossLabel.font = .boldSystemFont(ofSize: 15)
@@ -298,10 +291,10 @@ final class IslandView: SCNView {
         self?.toggleMap()
       },
       UIAction(title: "操作方法", image: UIImage(systemName: "hand.draw")) { [weak self] _ in
-        self?.say("左で移動・右長押しで大ジャンプ・カメラで背後へ", seconds: 7)
+        self?.say("左で移動・右長押しで大ジャンプ・空中で押すとむにゅプレス", seconds: 7)
       },
-      UIAction(title: "鉄の敵の倒し方", image: UIImage(systemName: "crown")) { [weak self] _ in
-        self?.say("兵隊は金の天板を1回、カチコチ王は王冠を3回踏もう", seconds: 6)
+      UIAction(title: "敵の倒し方", image: UIImage(systemName: "crown")) { [weak self] _ in
+        self?.say("金色は踏んでOK！ もちは2回、王冠は3回。トゲにはプレス", seconds: 6)
       },
       UIAction(
         title: "進行方向へ自動回転", image: UIImage(systemName: "camera"), state: autoTurn ? .on : .off
@@ -495,7 +488,7 @@ final class IslandView: SCNView {
     lives = min(3, max(0, defaults.object(forKey: "islandLives") as? Int ?? 3))
     let defeated = defaults.integer(forKey: "islandGuards")
     for (i, guardNode) in enemies.enumerated() {
-      guardNode.reset(remaining: defeated & (1 << i) == 0 ? 1 : 0)
+      guardNode.reset(remaining: defeated & (1 << i) == 0 ? .max : 0)
     }
     boss.reset(remaining: score == 31 ? (defaults.object(forKey: "islandKing") as? Int ?? 3) : 3)
     updateProgress()
@@ -516,7 +509,7 @@ final class IslandView: SCNView {
     defaults.set(boss.health, forKey: "islandKing")
     hearts.text = String(repeating: "♥ ", count: lives) + String(repeating: "♡ ", count: 3 - lives)
     hearts.accessibilityLabel = "残りライフ \(lives)"
-    enemyLabel.text = "鉄の兵隊  \(mask.nonzeroBitCount) / \(enemies.count)"
+    enemyLabel.text = "やっつけた  \(mask.nonzeroBitCount) / \(enemies.count)"
     bossLabel.text =
       "カチコチ王   " + String(repeating: "◆", count: boss.health)
       + String(repeating: "◇", count: 3 - boss.health)
@@ -541,7 +534,7 @@ final class IslandView: SCNView {
     resultMessage.text =
       won
       ? "風車が回り、島のやわらかさが戻った！"
-      : "しずく \(score.nonzeroBitCount) / 5　　倒した兵隊 \(enemies.filter{$0.defeated}.count) / \(enemies.count)"
+      : "しずく \(score.nonzeroBitCount) / 5　　やっつけた敵 \(enemies.filter{$0.defeated}.count) / \(enemies.count)"
     replay.setTitle(won ? "もう一度 冒険する" : "最初からやり直す", for: .normal)
     replay.isHidden = false
     tipUntil = 0
@@ -577,7 +570,7 @@ final class IslandView: SCNView {
     for key in broken { world.replaceWax(key, cracked: false) }
     broken.removeAll()
     playTime = 0
-    for enemy in enemies { enemy.reset(remaining: 1) }
+    for enemy in enemies { enemy.reset(remaining: .max) }
     updateCombat()
     updateProgress()
     respawn(0)
@@ -606,6 +599,8 @@ final class IslandView: SCNView {
     heading = .pi
     orbit = IslandCamera()
     knockback = .zero
+    slam = nil
+    bufferedUntil = -10
     grace = key == 0 ? 0 : 1.3
     lastSafeTime = CACurrentMediaTime()
     landed = lastSafeTime
@@ -632,9 +627,9 @@ final class IslandView: SCNView {
       } else if jumpTouch == nil && jump.frame.insetBy(dx: -29, dy: -29).contains(point) {
         jumpTouch = touch
         if floorID != nil || CACurrentMediaTime() - lastSafeTime < 0.12 {
-          held = CACurrentMediaTime()
-          phase = 0
-          fx.play(world.surfaces[lastSurface].candy?.sound ?? 0, 0)
+          beginCharge(at: CACurrentMediaTime())
+        } else {
+          beginSlam()
         }
       } else if lookTouch == nil {
         lookTouch = touch
@@ -680,23 +675,98 @@ final class IslandView: SCNView {
       }
       if touch === jumpTouch {
         jumpTouch = nil
-        guard let began = held else { continue }
-        held = nil
         let now = CACurrentMediaTime()
+        guard let began = held else {
+          // A tap just before touchdown becomes a short hop on landing.
+          if slam == nil { bufferedUntil = now + 0.14 }
+          continue
+        }
+        held = nil
         if floorID != nil || now - lastSafeTime < 0.12 {
-          let pad = world.surfaces[lastSurface].candy
-          let jumpCharge = min(1, Float(now - began) / 0.82)
-          velocityY = 7.1 + jumpCharge * 3.5 + (pad == nil ? 0 : 2.45)
-          if pad == .foam { velocityY += 0.6 }
-          launched = now
-          launchDepth = jumpCharge
-          if case .slime = pad { stickyStart = position }
-          floorID = nil
-          lastSafeTime = -1
-          fx.play(pad?.sound ?? 0, 3)
+          launch(charge: min(1, Float(now - began) / 0.82), at: now)
         }
       }
     }
+  }
+
+  private func beginCharge(at now: Double) {
+    held = now
+    phase = 0
+    fx.play(world.surfaces[lastSurface].candy?.sound ?? 0, 0)
+  }
+
+  private func launch(charge: Float, at now: Double, boost: Float = 0) {
+    let pad = world.surfaces[lastSurface].candy
+    velocityY = 7.1 + charge * 3.5 + (pad == nil ? 0 : 2.45) + boost
+    if pad == .foam { velocityY += 0.6 }
+    launched = now
+    launchDepth = charge
+    if case .slime = pad { stickyStart = position }
+    floorID = nil
+    lastSafeTime = -1
+    bufferedUntil = -10
+    fx.play(pad?.sound ?? 0, 3)
+  }
+
+  // Near the floor, or over open water, the button only buffers the next jump.
+  private func beginSlam() {
+    guard slam == nil else { return }
+    let floor = world.surfaces.filter { $0.contains(position) && $0.height <= y }
+      .map(\.height).max()
+    guard let floor, y - floor > 0.9 else { return }
+    slam = 0
+    velocity = .zero
+    knockback = .zero
+    stickyStart = nil
+    fx.play(1, 0)
+  }
+
+  private func finishSlam(on key: Int, at now: Double) {
+    slam = nil
+    let s = world.surfaces[key]
+    ripple(at: position.at(y + 0.06))
+    fx.munyu()
+    let before = defeatedCount
+    for enemy in enemies
+    where enemy.squishy && !enemy.defeated && enemy.cooldown == 0
+      && abs(enemy.base - y) < 0.9 && simd_distance(enemy.position, position) < 2
+    {
+      enemy.strike(from: position)
+      spray(.init(1, 0.66, 0.8), at: enemy.position.at(enemy.base + 0.5), shards: false)
+    }
+    scoreDefeats(since: before)
+    // Soft ground gives the whole press back as one huge bounce.
+    if s.candy != nil { launch(charge: 1, at: now, boost: 1) }
+  }
+
+  private func ripple(at p: SIMD3<Float>) {
+    let wave = SCNNode(geometry: SCNTorus(ringRadius: 1, pipeRadius: 0.07))
+    wave.geometry?.firstMaterial?.lightingModel = .constant
+    wave.geometry?.firstMaterial?.diffuse.contents = tint(0xffb3cf)
+    wave.castsShadow = false
+    wave.simdPosition = p
+    world.root.addChildNode(wave)
+    wave.runAction(
+      .sequence([
+        .customAction(duration: 0.36) { node, elapsed in
+          let t = Float(elapsed) / 0.36
+          node.simdScale = .init(0.4 + 1.6 * t, 1 - 0.6 * t, 0.4 + 1.6 * t)
+          node.opacity = CGFloat(1 - t * t)
+        }, .removeFromParentNode(),
+      ]))
+  }
+
+  private var defeatedCount: Int { enemies.filter { $0.defeated }.count }
+
+  // Every fifth enemy gives back a heart.
+  private func scoreDefeats(since before: Int) {
+    let count = defeatedCount
+    if count / 5 > before / 5 && lives < 3 {
+      lives += 1
+      say("5体やっつけた！ ハートが1つ回復")
+      spray(.init(1, 0.3, 0.45), at: position.at(y + 1), shards: false)
+    }
+    updateCombat()
   }
 
   override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { pauseInput() }
@@ -709,6 +779,7 @@ final class IslandView: SCNView {
     jumpTouch = nil
     lookTouch = nil
     held = nil
+    bufferedUntil = -10
     previousTime = 0
     fx.stop()
   }
@@ -772,7 +843,7 @@ final class IslandView: SCNView {
 
   private func movePlayer(_ dt: Float, _ now: Double) {
     let direction = orbit.direction
-    let speed: Float = held == nil ? 5.65 : 0
+    let speed: Float = held == nil && slam == nil ? 5.65 : 0
     let acceleration: Float = floorID != nil ? 18 : 10
     velocity += (direction * speed - velocity) * min(1, dt * acceleration)
     if simd_length_squared(direction) > 0.01 {
@@ -781,7 +852,7 @@ final class IslandView: SCNView {
     }
     playTime += dt
     grace = max(0, grace - dt)
-    for enemy in enemies { enemy.patrol(playTime) }
+    for enemy in enemies { enemy.patrol(playTime, player: position.at(y), dt: dt) }
     let summit = world.arena
     let inArena = score == 31 && y >= summit.height - 0.1 && summit.contains(position, margin: 0.18)
     if inArena != fighting {
@@ -824,14 +895,31 @@ final class IslandView: SCNView {
     }
     let previousY = y
     velocityY -= 22 * dt
+    if let time = slam {
+      // Hang for a moment, then drop.
+      slam = time + dt
+      velocityY = time < 0.14 ? 0 : -20
+    }
     y += velocityY * dt
     interactWithEnemies(from: previousY, now: now)
     if complete { return }
     if let key = support, velocityY <= 0, y <= world.surfaces[key].height {
-      if key != floorID { land(on: key, at: now) }
+      let arrived = key != floorID
       velocityY = 0
       y = world.surfaces[key].height
       lastSafeTime = now
+      if arrived {
+        land(on: key, at: now)
+        if slam != nil { finishSlam(on: key, at: now) }
+        if floorID != nil {
+          // Honour a button pressed on the way down.
+          if jumpTouch != nil && held == nil {
+            beginCharge(at: now)
+          } else if now < bufferedUntil {
+            launch(charge: 0, at: now)
+          }
+        }
+      }
     } else {
       floorID = nil
     }
@@ -877,7 +965,7 @@ final class IslandView: SCNView {
     let release = Float(time - launched)
     let spring = launchDepth * max(0, 1 - release / 0.075)
     let squash =
-      onGround ? press : spring - max(0, min(0.26, abs(velocityY) * 0.026)) * (1 - spring)
+      slam != nil ? 0.75 : onGround ? press : spring - max(0, min(0.26, abs(velocityY) * 0.026)) * (1 - spring)
     var sink: Float = world.surfaces[lastSurface].candy != nil && !onGround ? 0.62 * spring : 0
     for (i, node) in world.soft {
       let s = world.surfaces[i]
@@ -909,7 +997,8 @@ final class IslandView: SCNView {
     }
     let step = gait * abs(sin(walk))
     hero.simdPosition = position.at(y - sink + 0.19 * step)
-    hero.simdEulerAngles = .init(0.075 * gait, heading, gait * 0.065 * sin(walk))
+    hero.simdEulerAngles = .init(
+      0.075 * gait, heading + 2 * .pi * min(1, (slam ?? 0) / 0.14), gait * 0.065 * sin(walk))
     rider.pose(compression: squash + 0.33 * gait * (1 - step), speed: velocityY, time: playTime)
     hero.opacity = grace > 0 && sin(playTime * 21) > 0 ? 0.53 : 1
     strand.isHidden = true
@@ -1006,29 +1095,37 @@ extension IslandView {
     }
   }
 
-  private func contact(_ enemy: IronGuard, from oldY: Float, now: Double) -> Bool {
+  private func contact(_ enemy: IslandFoe, from oldY: Float, now: Double) -> Bool {
     guard !enemy.defeated && enemy.cooldown == 0 else { return false }
     let offset = position - enemy.position
     let distance = simd_length(offset)
     guard distance < enemy.reach && y > enemy.base - 0.25 else { return false }
     // Resolve the downward crossing first, even if a short hop ends in the
     // same physics step. A side contact cannot count as a stomp.
-    if velocityY < 0 && floorID == nil && oldY >= enemy.top - 0.045 && y <= enemy.top + 0.015 {
+    if velocityY < 0 && floorID == nil && oldY >= enemy.top - enemy.forgiveness
+      && y <= enemy.top + 0.015 && (slam != nil || !enemy.spiky)
+    {
+      let before = defeatedCount
+      let lid = enemy.top
       enemy.strike(from: position)
-      updateCombat()
-      y = enemy.top
-      velocityY = enemy.king ? 10 : 10.8
+      scoreDefeats(since: before)
+      slam = nil
+      y = lid
+      velocityY = enemy.bounce
       launched = now
       launchDepth = 0.85
       lastSafeTime = -1
       stickyStart = nil
       knockback = .zero
       held = nil
-      spray(.init(1, 0.76, 0.29), at: enemy.position.at(enemy.top - 0.14), shards: true)
+      let metal = enemy is IronGuard
+      spray(
+        metal ? .init(1, 0.76, 0.29) : .init(1, 0.66, 0.8), at: enemy.position.at(lid - 0.14),
+        shards: metal)
       if enemy.king {
         if enemy.defeated { finish(.victory) } else { say("王冠にひびが入った！ あと\(enemy.health)回") }
       }
-      fx.clang()
+      if metal { fx.clang() } else { fx.munyu() }
       return true
     }
     guard grace <= 0, distance < enemy.reach - 0.045, y < enemy.top - 0.075 else { return false }
@@ -1046,8 +1143,9 @@ extension IslandView {
     grace = 1.65
     floorID = nil
     held = nil
+    slam = nil
     lastSafeTime = -1
-    say(enemy.king ? "王冠を上から踏もう！" : "上から金の天板を狙おう！", seconds: 1.5)
+    say(enemy.hint, seconds: 2)
     return true
   }
 }

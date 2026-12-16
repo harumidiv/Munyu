@@ -264,9 +264,11 @@ final class CandyIsland {
   }
 
   private func landscape() {
-    let sea = SCNFloor()
-    sea.reflectivity = 0
-    part(backdrop, sea, 0x58cde2, .init(0, -1.28, 0)).castsShadow = false
+    // Larger than the far plane from anywhere on the map. An SCNFloor would
+    // set up a reflection pass even when it reflects nothing.
+    let sea = part(backdrop, SCNPlane(width: 600, height: 600), 0x58cde2, .init(0, -1.28, 0))
+    sea.simdEulerAngles.x = -.pi / 2
+    sea.castsShadow = false
     let distant = SCNNode()
     for i in 0..<122 {
       let t = Float(i) * 2.39996
