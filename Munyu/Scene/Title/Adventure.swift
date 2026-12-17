@@ -106,6 +106,8 @@ final class IslandView: SCNView {
   private var lastSafeTime: Double = 0
   private var lastSurface = 0
   private var pressure = [Int: Float]()
+  /// Pads still shaking after a jump pushed off them.
+  private var aftershocks = [Int: (began: Double, strength: Float)]()
   private var movementTouch: UITouch?, jumpTouch: UITouch?, lookTouch: UITouch?
   private var move = GroundPoint.zero
   private let stick = UIView(), thumb = UIView(), jump = UIView()
@@ -1040,6 +1042,11 @@ final class IslandView: SCNView {
     if stage.id == .jelly, case .jelly = pad, charge > 0.72 { ripple(at: position.at(y + 0.06)) }
     launched = now
     launchDepth = charge
+    // A spin or a timed jump leaves in the frame it lands, so the pad has to
+    // keep shaking without its rider.
+    if pad != nil {
+      aftershocks[lastSurface] = (now, max(0.55, charge, pressure[lastSurface] ?? 0))
+    }
     if case .slime = pad { stickyStart = position }
     floorID = nil
     lastSafeTime = -1
@@ -1130,6 +1137,7 @@ final class IslandView: SCNView {
   private func land(on key: Int, at time: Double) {
     let s = world.surfaces[key]
     floorID = key
+    aftershocks[key] = nil
     y = s.height
     velocityY = 0
     lastSurface = key
@@ -1453,6 +1461,17 @@ final class IslandView: SCNView {
     }
   }
 
+  /// How deep a surface is pressed after an impact. Below zero it stretches up.
+  private static func swing(_ candy: Footing?, _ age: Float) -> Float {
+    switch candy {
+    case .pudding: return 0.46 * exp(-age * 3.4) * cos(18 * age)
+    case .jelly: return 0.56 * exp(-age * 4.3) * cos(25 * age)
+    case .macaron: return 0.43 * exp(-age * 4.7)
+    case .slime: return 0.50 * exp(-age * 3.7)
+    default: return exp(-age * 6) * cos(age * 19) * 0.46
+    }
+  }
+
   private func animate(_ time: Double, _ dt: Float, travel: Float) {
     let age = Float(time - landed)
     let current = floorID.flatMap { world.surfaces[$0].candy }
@@ -1469,14 +1488,7 @@ final class IslandView: SCNView {
     CATransaction.setDisableActions(true)
     charge.strokeEnd = CGFloat(amount)
     CATransaction.commit()
-    let impulse: Float
-    switch current {
-    case .pudding: impulse = 0.46 * exp(-age * 3.4) * cos(18 * age)
-    case .jelly: impulse = 0.56 * exp(-age * 4.3) * cos(25 * age)
-    case .macaron: impulse = 0.43 * exp(-age * 4.7)
-    case .slime: impulse = 0.50 * exp(-age * 3.7)
-    default: impulse = exp(-age * 6) * cos(age * 19) * 0.46
-    }
+    let impulse = Self.swing(current, age)
     let press: Float = held != nil ? 0.16 + amount * 0.84 : impulse
     let onGround = floorID != nil
     let release = Float(time - launched)
@@ -1487,9 +1499,14 @@ final class IslandView: SCNView {
     for (i, node) in world.soft {
       let s = world.surfaces[i]
       let old = pressure[i] ?? 0
-      guard i == floorID || pressure[i] != nil else { continue }
+      guard i == floorID || pressure[i] != nil || aftershocks[i] != nil else { continue }
       let elasticity: Float = s.candy?.sound == 1 ? 13 : 5
       var force = i == floorID ? press : old * exp(-dt * elasticity)
+      if i != floorID, let shock = aftershocks[i] {
+        let age = Float(time - shock.began)
+        force = shock.strength * Self.swing(s.candy, age) / Self.swing(s.candy, 0)
+        if age > 1.6 { aftershocks[i] = nil }
+      }
       if abs(force) < 0.001 { force = 0 }
       if force == 0 && i != floorID { pressure[i] = nil } else { pressure[i] = force }
       let dist = simd_length_squared(position - s.center)

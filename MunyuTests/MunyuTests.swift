@@ -475,6 +475,75 @@ final class JumpGuideTests: XCTestCase {
   }
 }
 
+final class SoftGroundTests: XCTestCase {
+  private func value<T>(_ name: String, of view: IslandView) throws -> T {
+    try XCTUnwrap(Mirror(reflecting: view).children.first { $0.label == name }?.value as? T, name)
+  }
+  private func wait(_ seconds: Double) { RunLoop.main.run(until: Date() + seconds) }
+
+  /// A spin drop leaves in the frame it lands, which used to skip the shaking.
+  func testJellyKeepsShakingAfterASpinDrop() throws {
+    Story.finish(Story.opening)
+    let scene = try XCTUnwrap(
+      UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let window = UIWindow(windowScene: scene)
+    window.rootViewController = UIViewController()
+    window.makeKeyAndVisible()
+    defer { window.isHidden = true }
+    let view = IslandView(stage: .hub)
+    view.frame = CGRect(x: 0, y: 0, width: 874, height: 402)
+    window.rootViewController?.view.addSubview(view)
+    defer { view.removeFromSuperview() }
+    view.setSound(muted: true)
+    view.setup()
+    wait(0.5)
+    let world: CandyIsland = try value("world", of: view)
+    let key = try XCTUnwrap(
+      world.surfaces.firstIndex { if case .jelly = $0.candy { return true } else { return false } })
+    let pad = try XCTUnwrap(world.soft[key])
+    let stick = Finger(), button = Finger()
+    let middle = (try value("stick", of: view) as UIView).center
+    button.point = (try value("jump", of: view) as UIView).center
+    stick.point = middle
+    view.touchesBegan([stick], with: nil)
+    let walk = Date()
+    while Date().timeIntervalSince(walk) < 8 {
+      let delta = world.surfaces[key].center - (try value("position", of: view) as GroundPoint)
+      if simd_length(delta) < 0.3 { break }
+      let push = simd_normalize(delta) * min(1, simd_length(delta)) * 50
+      stick.point = CGPoint(x: middle.x + CGFloat(push.x), y: middle.y + CGFloat(push.y))
+      view.touchesMoved([stick], with: nil)
+      wait(0.012)
+    }
+    view.touchesEnded([stick], with: nil)
+    wait(0.5)
+    XCTAssertEqual(try value("lastSurface", of: view), key)
+    view.touchesBegan([button], with: nil)
+    wait(0.85)
+    view.touchesEnded([button], with: nil)
+    wait(0.45)
+    view.touchesBegan([button], with: nil)
+    view.touchesEnded([button], with: nil)
+    let spinning: Float? = try value("slam", of: view)
+    XCTAssertNotNil(spinning)
+    let top: Float = try value("y", of: view)
+    XCTAssertGreaterThan(top, 1.5)
+    let drop = Date()
+    while Date().timeIntervalSince(drop) < 2, (try value("slam", of: view) as Float?) != nil { wait(0.004) }
+    var pressed: CGFloat = 0, stretched: Float = 1
+    let landed = Date()
+    while Date().timeIntervalSince(landed) < 0.5 {
+      pressed = max(pressed, pad.childNodes.first?.morpher?.weight(forTargetAt: 0) ?? 0)
+      stretched = max(stretched, pad.simdScale.y)
+      wait(0.004)
+    }
+    XCTAssertGreaterThan(pressed, 0.5)
+    XCTAssertGreaterThan(stretched, 1.1)
+    wait(1.5)
+    XCTAssertEqual(pad.simdScale.y, 1, accuracy: 0.01)
+  }
+}
+
 final class FeedbackTests: XCTestCase {
   func testStompsPlayTheRecordings() {
     let feedback = Feedback()
