@@ -1,0 +1,284 @@
+diff --git a/Munyu/Scene/Title/Adventure.swift b/Munyu/Scene/Title/Adventure.swift
+index ac407a3..2135172 100644
+--- a/Munyu/Scene/Title/Adventure.swift
++++ b/Munyu/Scene/Title/Adventure.swift
+@@ -8,6 +8,7 @@ struct Adventure: UIViewRepresentable {
+   let stairs: () -> Void
+ 
+   func makeUIView(context: Context) -> IslandView {
++    StoreShot.prepare()
+     let view = IslandView(stage: .named(stage))
+     // The story may speak as soon as the view is set up.
+     view.setSound(muted: quiet)
+@@ -15,6 +16,9 @@ struct Adventure: UIViewRepresentable {
+     view.toggleSound = { quiet.toggle() }
+     view.stairs = stairs
+     view.enter = enter
++    if let shot = StoreShot.name {
++      DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { view.pose(for: shot) }
++    }
+     return view
+   }
+   func updateUIView(_ view: IslandView, context: Context) {
+@@ -568,7 +572,7 @@ final class IslandView: SCNView {
+     // Shift the frame down optically. A level optical axis keeps the horizon
+     // steady while leaving room for the rider's feet and the next platform.
+     let lens = SCNCamera()
+-    lens.fieldOfView = bounds.width < bounds.height ? 60 : 54
++    lens.fieldOfView = StoreShot.lens ?? 54
+     lens.zNear = camera.zNear
+     lens.zFar = camera.zFar
+     var projection = lens.projectionTransform(withViewportSize: bounds.size)
+@@ -2076,3 +2080,228 @@ private struct IslandCamera {
+     }
+   }
+ }
++
++// MARK: App Store screenshots (DEBUG only, launch with -shot <name>)
++
++#if DEBUG
++enum StoreShot {
++  static let name = UserDefaults.standard.string(forKey: "shot")
++  static let stages: [String: Stage.ID] = [
++    "castle": .hub, "story": .hub, "hero": .hub, "guide": .jelly, "jelly": .jelly, "foes": .island, "king": .island,
++    "island": .island, "ice": .ice, "chocolate": .chocolate, "night": .night,
++  ]
++  static var stage: Stage.ID? { name.flatMap { stages[$0] } }
++
++  /// A slightly longer lens brings small subjects closer.
++  static var lens: CGFloat? {
++    ["foes": 46, "king": 42, "ice": 46, "chocolate": 46, "night": 46][name ?? ""]
++  }
++  static let bare = UserDefaults.standard.bool(forKey: "bare")
++
++  /// A run in progress, with every tale told except the one to be shown.
++  static func prepare() {
++    guard let name else { return }
++    let d = UserDefaults.standard
++    for id in Stage.ID.allCases {
++      for part in ["Dew", "Lives", "Guards", "King"] { d.removeObject(forKey: id.rawValue + part) }
++      if let tale = Story.arrival(id) { Story.finish(tale) }
++      if let tale = Story.duel(id) { Story.finish(tale) }
++      d.set(0, forKey: "stars.\(id.rawValue)")
++    }
++    for tale in [Story.opening, Story.ending, Story.homecoming] { Story.finish(tale) }
++    d.set(7, forKey: "stars.island")
++    d.set(5, forKey: "stars.jelly")
++    d.set(3, forKey: "stars.ice")
++    d.set(1, forKey: "stars.chocolate")
++    if name == "story" { d.set(false, forKey: "story.opening") }
++    let dew = ["guide": 3, "jelly": 3, "island": 3, "foes": 5, "king": 31, "ice": 3, "chocolate": 7, "night": 3]
++    if let stage, let mask = dew[name] { d.set(mask, forKey: stage.rawValue + "Dew") }
++  }
++}
++
++extension IslandView {
++  private func put(
++    _ p: GroundPoint, on key: Int, up: Float = 0, rising: Float = 0, yaw: Float = 0, facing: Float = .pi
++  ) {
++    position = p
++    lastSurface = key
++    y = world.surfaces[key].height + up
++    cameraHeight = world.surfaces[key].height
++    floorID = up > 0 ? nil : key
++    velocityY = rising
++    heading = facing
++    orbit.beginDrag()
++    orbit.drag(dx: -yaw / 0.006)
++  }
++  private func push(_ x: Float, _ y: Float) {
++    move = .init(x, y)
++    orbit.steer(move)
++    setNeedsLayout()
++  }
++  private func freeze(after seconds: Double) {
++    DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [self] in
++      tip.isHidden = true
++      link?.isPaused = true
++      scene?.isPaused = true
++    }
++  }
++  private func later(_ seconds: Double, _ work: @escaping () -> Void) {
++    DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
++  }
++
++  /// Draws a landscape screen of the given size, whatever way the simulator is held.
++  private func export(_ size: CGSize, scale: CGFloat) {
++    guard let window else { return }
++    removeFromSuperview()
++    autoresizingMask = []
++    translatesAutoresizingMaskIntoConstraints = true
++    window.addSubview(self)
++    frame = CGRect(origin: .zero, size: size)
++    contentScaleFactor = scale
++    layoutIfNeeded()
++    later(6) { [self] in
++      let format = UIGraphicsImageRendererFormat()
++      format.scale = scale
++      format.opaque = true
++      let world = snapshot()
++      let image = UIGraphicsImageRenderer(size: bounds.size, format: format).image { context in
++        world.draw(in: bounds)
++        for view in subviews where !view.isHidden && view.alpha > 0 {
++          context.cgContext.saveGState()
++          context.cgContext.translateBy(x: view.center.x, y: view.center.y)
++          context.cgContext.concatenate(view.transform)
++          context.cgContext.translateBy(x: -view.bounds.midX, y: -view.bounds.midY)
++          context.cgContext.setAlpha(view.alpha)
++          // Offscreen, Core Animation draws a circular border as four loose ends.
++          let border = view.layer.borderWidth
++          view.layer.borderWidth = 0
++          view.layer.render(in: context.cgContext)
++          if border > 0 {
++            UIColor.white.withAlphaComponent(view === stick ? 0.88 : 1).setStroke()
++            let rim = UIBezierPath(ovalIn: view.bounds.insetBy(dx: border / 2, dy: border / 2))
++            rim.lineWidth = border
++            rim.stroke()
++          }
++          context.cgContext.restoreGState()
++        }
++      }
++      let file = URL.documentsDirectory.appending(path: "shot.png")
++      try? image.pngData()?.write(to: file)
++      print("snapshot", world.size, world.scale)
++    }
++  }
++
++  func pose(for shot: String) {
++    bossLabel.alpha = 0
++    let d = UserDefaults.standard
++    if d.integer(forKey: "wide") > 0 {
++      export(CGSize(width: d.integer(forKey: "wide"), height: d.integer(forKey: "tall")), scale: CGFloat(d.integer(forKey: "scale")))
++    }
++    sound.setImage(UIImage(systemName: "speaker.wave.2.fill"), for: .normal)
++    cover.isHidden = true
++    tipUntil = 0
++    tip.alpha = 0
++    if StoreShot.bare { for control in hud { control.alpha = 0 } }
++    let s = world.surfaces
++    switch shot {
++    case "castle":
++      put(.init(0, 6.2), on: 0, yaw: 0, facing: 0.5)
++      later(1) { [self] in
++        put(.init(0, 6.2), on: 0, up: 0.75, rising: 2, facing: 0.5)
++        freeze(after: 0.05)
++      }
++    case "hero":
++      for control in hud { control.alpha = 0 }
++      put(.init(0, 6.2), on: 0)
++      later(1) { [self] in
++        put(.init(0, 6.2), on: 0, up: 0.5, rising: 2.4, facing: 0.35)
++        freeze(after: 0.05)
++        later(0.15) { [self] in
++          let me = position.at(y)
++          let camera = SCNCamera()
++          camera.fieldOfView = 40
++          camera.zFar = 200
++          cameraNode.camera = camera
++          cameraNode.simdPosition = me + .init(0.4, 1.0, 5.6)
++          cameraNode.simdLook(at: me + .init(-1.5, 1.55, 0))
++        }
++      }
++    case "story":
++      let king = Story.opening.beats.firstIndex { $0.cue == .kingLands } ?? 2
++      open(0)
++      open(king)
++      later(2) { [self] in storyPanel.finish(); freeze(after: 0.1) }
++    case "guide", "jelly":
++      let pad = s.firstIndex { if case .jelly = $0.candy { return true } else { return false } } ?? 0
++      put(s[pad].center, on: pad)
++      later(0.8) { [self] in
++        let aim = simd_normalize(s[1].center - s[pad].center)
++        orbit.beginDrag()
++        push(aim.x * 0.98, aim.y * 0.98)
++        held = CACurrentMediaTime()
++        freeze(after: 0.75)
++      }
++    case "foes":
++      for foe in enemies { foe.node.removeFromParentNode() }
++      let cast: [FoeSpot] = [
++        .init(surface: 0, center: .init(-1.8, 13.4), kind: .sweet(.mochi, roam: 0.1)),
++        .init(surface: 0, center: .init(2.6, 13), kind: .sweet(.konpeito, roam: 0.1)),
++        .init(surface: 0, center: .init(-3.9, 11.6), kind: .sweet(.ghost, roam: 0.1)),
++        .init(surface: 0, center: .init(0.4, 14.6), kind: .iron(.zero)),
++      ]
++      enemies = cast.enumerated().map { i, spot in spot.spawn(height: 0, phase: Float(i)) }
++      for foe in enemies { scene?.rootNode.addChildNode(foe.node) }
++      enemyLabel.text = "敵 9/24   🍓🍓🍓"
++      put(.init(0.4, 17.6), on: 0)
++      later(0.6) { [self] in
++        put(.init(0.4, 14.7), on: 0, up: 1.75, rising: 1, facing: 2.2)
++        grace = 0
++        later(0.03) { [self] in
++          spray(.init(1, 0.83, 0.2), at: SIMD3(0.4, 1.0, 14.6), shards: false)
++          freeze(after: 0.14)
++        }
++      }
++    case "king":
++      let c = world.arena.center
++      put(c + .init(0.6, 4.3), on: stage.summit, facing: .pi)
++      later(0.1) { [self] in
++        UserDefaults.standard.set(true, forKey: "story.duel.island")
++        waitForRush()
++      }
++    case "ice":
++      let key = 11
++      put(s[key].center + .init(0.4, 1.5), on: key)
++      later(0.6) { [self] in
++        put(s[key].center + .init(0.4, 1.5), on: key)
++        let aim = simd_normalize(s[13].center - s[key].center)
++        push(aim.x, aim.y)
++        freeze(after: 0.55)
++      }
++    case "chocolate":
++      put(.init(0, 14), on: 0)
++      later(0.8) { [self] in put(.init(0, 11), on: 0, up: 1.5, rising: 1); push(0, -1); freeze(after: 0.08) }
++    case "night":
++      put(.init(0, 22), on: 0)
++      later(0.8) { [self] in put(.init(0.2, 19), on: 0, up: 1.8, rising: 1); push(0, -1); freeze(after: 0.08) }
++    default:
++      put(.init(0, 12), on: 0)
++      later(0.8) { [self] in push(0, -1); freeze(after: 0.4) }
++    }
++  }
++
++  /// Holds the moment when the arrow on the floor is fully lit.
++  private func waitForRush() {
++    let arrow = Mirror(reflecting: boss).children.first { $0.label == "lane" }?.value as? SCNNode
++    lives = 2
++    updateCombat()
++    var lit = 0
++    Timer.scheduledTimer(withTimeInterval: 1 / 60, repeats: true) { [self] timer in
++      lives = 2
++      guard let arrow, !arrow.isHidden else { return }
++      lit += 1
++      if lit == 24 { put(position + .init(2.9, -0.4), on: stage.summit, up: 0.9, rising: 3, facing: 2.2) }
++      if lit > 25 { timer.invalidate(); freeze(after: 0) }
++    }
++  }
++}
++#endif
+diff --git a/Munyu/Scene/Title/ContentView.swift b/Munyu/Scene/Title/ContentView.swift
+index db0ce00..fddcaea 100644
+--- a/Munyu/Scene/Title/ContentView.swift
++++ b/Munyu/Scene/Title/ContentView.swift
+@@ -33,7 +33,7 @@ struct ContentView: View {
+   @AppStorage("playStairs") private var stairs = false
+   @AppStorage("quiet") private var quiet = false
+   @AppStorage("stage") private var saved = ""
+-  private var stage: Stage.ID { Stage.ID(rawValue: saved) ?? BerryBook.opening() }
++  private var stage: Stage.ID { StoreShot.stage ?? Stage.ID(rawValue: saved) ?? BerryBook.opening() }
+ 
+   var body: some View {
+     if stairs {
+@@ -48,8 +48,10 @@ struct ContentView: View {
+       .id(stage)
+         .ignoresSafeArea()
+         .statusBarHidden()
++        .persistentSystemOverlays(StoreShot.name == nil ? .automatic : .hidden)
+         .task {
+           // The consent dialogs need a window that is already on screen.
++          guard StoreShot.name == nil else { return }
+           try? await Task.sleep(for: .seconds(1))
+           RewardedAdManager.shared.start()
+         }
