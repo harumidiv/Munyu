@@ -6,6 +6,7 @@ struct Adventure: UIViewRepresentable {
   @Binding var quiet: Bool
   let enter: (Stage.ID) -> Void
   let stairs: () -> Void
+  let exit: () -> Void
 
   func makeUIView(context: Context) -> IslandView {
     let view = IslandView(stage: .named(stage))
@@ -15,6 +16,7 @@ struct Adventure: UIViewRepresentable {
     view.toggleSound = { quiet.toggle() }
     view.stairs = stairs
     view.enter = enter
+    view.exit = exit
     return view
   }
   func updateUIView(_ view: IslandView, context: Context) {
@@ -34,6 +36,7 @@ extension Footing {
 
 final class IslandView: SCNView {
   private let stage: Stage
+  private let file = SaveFile.current
   private let world: CandyIsland
   private let hero = SCNNode(), cameraNode = SCNNode(), shadow = SCNNode()
   private let fx = Feedback()
@@ -136,6 +139,7 @@ final class IslandView: SCNView {
   var toggleSound: (() -> Void)?
   var stairs: (() -> Void)?
   var enter: ((Stage.ID) -> Void)?
+  var exit: (() -> Void)?
 
   init(stage: Stage) {
     self.stage = stage
@@ -279,15 +283,19 @@ final class IslandView: SCNView {
 
   /// Fades out before the next course is built, which takes a moment.
   private func travel(to id: Stage.ID) {
+    fade(to: Stage.named(id).theme.haze) { $0.enter?(id) }
+  }
+
+  private func fade(to colour: Int, then: @escaping (IslandView) -> Void) {
     guard !leaving else { return }
     leaving = true
     pauseInput()
-    cover.backgroundColor = tint(Stage.named(id).theme.haze)
+    cover.backgroundColor = tint(colour)
     bringSubviewToFront(cover)
     UIView.animate(withDuration: 0.35) {
       self.cover.alpha = 1
     } completion: { _ in
-      self.enter?(id)
+      then(self)
     }
   }
 
@@ -443,6 +451,11 @@ final class IslandView: SCNView {
       UIAction(title: "おはなしを見る", image: UIImage(systemName: "book")) { [weak self] _ in
         self?.retell()
       }, at: 1)
+    // The menu is taller than a phone held sideways, so the ways out come first.
+    actions.insert(
+      UIAction(title: "セーブデータを選ぶ", image: UIImage(systemName: "square.stack")) { [weak self] _ in
+        self?.fade(to: 0x8fdcff) { $0.exit?() }
+      }, at: 0)
     if stage.id != .hub {
       actions.insert(
         UIAction(title: "お城の広場へ", image: UIImage(systemName: "house")) { [weak self] _ in
@@ -603,7 +616,8 @@ final class IslandView: SCNView {
   }
 
   private func updateProgress() {
-    UserDefaults.standard.set(score, forKey: key("Dew"))
+    file.store.set(score, forKey: key("Dew"))
+    file.stamp()
     scoreLabel.text =
       stage.isCourse
       ? "\(stage.objective)   \(score.nonzeroBitCount) / \(stage.drops.count)"
@@ -698,7 +712,7 @@ final class IslandView: SCNView {
   }
 
   private func restoreRun() {
-    let defaults = UserDefaults.standard
+    let defaults = file.store
     score = defaults.integer(forKey: key("Dew")) & stage.allDrops
     lives = min(3, max(0, defaults.object(forKey: key("Lives")) as? Int ?? 3))
     let defeated = defaults.integer(forKey: key("Guards"))
@@ -724,7 +738,7 @@ final class IslandView: SCNView {
   }
 
   private func updateCombat() {
-    let defaults = UserDefaults.standard
+    let defaults = file.store
     var mask = 0
     for (i, guardNode) in enemies.enumerated() where guardNode.defeated { mask |= 1 << i }
     for (dot, foe) in zip(foeDots, enemies) { dot.isHidden = foe.defeated }

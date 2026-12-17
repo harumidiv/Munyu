@@ -330,6 +330,60 @@ final class KingTests: XCTestCase {
     }
 }
 
+final class SaveFileTests: XCTestCase {
+  private let names = ["SaveTestsA", "SaveTestsB"]
+  private var files = [SaveFile]()
+
+  override func setUp() {
+    files = names.enumerated().map { i, name in
+      let store = UserDefaults(suiteName: name)!
+      store.removePersistentDomain(forName: name)
+      return SaveFile(id: i, store: store)
+    }
+  }
+  override func tearDown() {
+    for name in names { UserDefaults(suiteName: name)!.removePersistentDomain(forName: name) }
+  }
+
+  func testThreeFilesAndTheFirstKeepsTheOldRun() {
+    XCTAssertEqual(SaveFile.all.map(\.id), [1, 2, 3])
+    XCTAssertTrue(SaveFile.all[0].store === UserDefaults.standard)
+  }
+
+  func testFilesDoNotShareProgress() {
+    let (a, b) = (files[0], files[1])
+    XCTAssertTrue(a.isEmpty)
+    BerryBook.award(.goal, .island, in: a.store)
+    Story.finish(Story.opening, in: a.store)
+    a.enter(.ice)
+    XCTAssertFalse(a.isEmpty)
+    XCTAssertEqual(BerryBook.opening(in: a.store), .ice)
+    XCTAssertTrue(b.isEmpty)
+    XCTAssertEqual(BerryBook.total(in: b.store), 0)
+    XCTAssertEqual(BerryBook.opening(in: b.store), .hub)
+    XCTAssertEqual(Story.due(at: .hub, in: b.store)?.id, "opening")
+  }
+
+  func testErasingForgetsTheRunButKeepsTheSettings() {
+    let file = files[0]
+    for id in Stage.ID.allCases {
+      for name in ["Dew", "Lives", "Guards", "King"] { file.store.set(1, forKey: id.rawValue + name) }
+      BerryBook.award(.foes, id, in: file.store)
+    }
+    Story.finish(Story.opening, in: file.store)
+    file.enter(.night)
+    file.stamp()
+    let settings = ["quiet", "islandAutoTurn", "bestStairs", "stairs"]
+    for key in settings { file.store.set(1, forKey: key) }
+    file.erase()
+    XCTAssertTrue(file.isEmpty)
+    XCTAssertNil(file.savedAt)
+    XCTAssertEqual(BerryBook.total(in: file.store), 0)
+    XCTAssertEqual(BerryBook.opening(in: file.store), .hub)
+    for key in settings { XCTAssertEqual(file.store.integer(forKey: key), 1, key) }
+  }
+}
+
 final class StoryTests: XCTestCase {
   private var store: UserDefaults!
 

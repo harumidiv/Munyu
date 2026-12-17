@@ -134,31 +134,31 @@ enum BerryBook {
   enum Berry: Int, CaseIterable { case goal = 0, foes = 1, secret = 2 }
   private static func key(_ id: Stage.ID) -> String { "stars.\(id.rawValue)" }
 
-  static func mask(_ id: Stage.ID, in store: UserDefaults = .standard) -> Int {
+  static func mask(_ id: Stage.ID, in store: UserDefaults = SaveFile.current.store) -> Int {
     store.integer(forKey: key(id)) & 0b111
   }
-  static func has(_ berry: Berry, _ id: Stage.ID, in store: UserDefaults = .standard) -> Bool {
+  static func has(_ berry: Berry, _ id: Stage.ID, in store: UserDefaults = SaveFile.current.store) -> Bool {
     mask(id, in: store) & (1 << berry.rawValue) != 0
   }
-  static func total(in store: UserDefaults = .standard) -> Int {
+  static func total(in store: UserDefaults = SaveFile.current.store) -> Int {
     Stage.ID.allCases.reduce(0) { $0 + mask($1, in: store).nonzeroBitCount }
   }
   static var limit: Int { Stage.courses.count * Berry.allCases.count }
 
   /// Returns true the first time a berry is won.
   @discardableResult
-  static func award(_ berry: Berry, _ id: Stage.ID, in store: UserDefaults = .standard) -> Bool {
+  static func award(_ berry: Berry, _ id: Stage.ID, in store: UserDefaults = SaveFile.current.store) -> Bool {
     guard !has(berry, id, in: store) else { return false }
     store.set(mask(id, in: store) | 1 << berry.rawValue, forKey: key(id))
     return true
   }
-  static func row(_ id: Stage.ID, in store: UserDefaults = .standard) -> String {
+  static func row(_ id: Stage.ID, in store: UserDefaults = SaveFile.current.store) -> String {
     Berry.allCases.map { has($0, id, in: store) ? "🍓" : "○" }.joined()
   }
 
   /// Where to open the game. A run from before the castle existed continues on
   /// the island, and a windmill already won there counts as its first berry.
-  static func opening(in store: UserDefaults = .standard) -> Stage.ID {
+  static func opening(in store: UserDefaults = SaveFile.current.store) -> Stage.ID {
     if let saved = store.string(forKey: "stage").flatMap(Stage.ID.init) { return saved }
     if store.object(forKey: "islandKing") as? Int == 0 { award(.goal, .island, in: store) }
     else if store.integer(forKey: "islandDew") != 0 || store.integer(forKey: "islandGuards") != 0 {

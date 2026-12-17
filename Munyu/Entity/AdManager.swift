@@ -3,6 +3,7 @@
 //  Munyu
 //
 //  AdMob の広告をまとめて受け持つ。
+//  - アプリ起動広告：起動した時に1回、セーブデータの選択画面の前に出す
 //  - リワード広告：やられた時の「復活」
 //  - インタースティシャル広告：リザルトから「もう一度」を押した時（3プレイに1回）
 //  - バナー広告：リザルト画面と一時停止メニューの下に出す
@@ -19,10 +20,12 @@ import UserMessagingPlatform
 /// 広告ユニットID。開発中は Google のテスト用広告を使う（自分の広告を表示・タップすると規約違反になるため）
 enum AdUnit {
     #if DEBUG
+    static let appOpen = "ca-app-pub-3940256099942544/5575463023"
     static let rewarded = "ca-app-pub-3940256099942544/1712485313"
     static let interstitial = "ca-app-pub-3940256099942544/4411468910"
     static let banner = "ca-app-pub-3940256099942544/2435281174"
     #else
+    static let appOpen = "ca-app-pub-8522231452310619/6600694520"
     static let rewarded = "ca-app-pub-8522231452310619/8331109011"
     static let interstitial = "ca-app-pub-8522231452310619/1737780507"
     static let banner = "ca-app-pub-8522231452310619/5385381477"
@@ -84,6 +87,61 @@ final class AdsBootstrap {
                 self.readyHandlers.removeAll()
             }
         }
+    }
+}
+
+// MARK: - アプリ起動広告
+
+/// 起動画面の絵を出したまま広告を待ち、閉じたら finished になる。
+/// 操作の途中に割り込まないよう、間に合わなかった広告は出さない
+final class AppOpenAdManager: NSObject, ObservableObject, FullScreenContentDelegate {
+    static let shared = AppOpenAdManager()
+
+    @Published private(set) var finished = false
+    private var isStarted = false
+    private var ad: AppOpenAd?
+
+    /// 画面が出てから一度だけ呼ぶ。limit 秒待っても出せなければあきらめる
+    func start(limit: TimeInterval = 5) {
+        guard !isStarted else { return }
+        isStarted = true
+        #if DEBUG
+        // UIテストでは広告を出さない
+        if UserDefaults.standard.bool(forKey: "noLaunchAd") { return finish() }
+        #endif
+        AdsBootstrap.shared.whenReady { [weak self] in self?.load() }
+        AdsBootstrap.shared.start()
+        DispatchQueue.main.asyncAfter(deadline: .now() + limit) { [weak self] in
+            guard let self, self.ad == nil else { return }
+            self.finish()
+        }
+    }
+
+    private func load() {
+        guard !finished else { return }
+        AppOpenAd.load(with: AdUnit.appOpen, request: Request()) { [weak self] ad, error in
+            DispatchQueue.main.async {
+                guard let self, !self.finished else { return }
+                if let error { print("App open ad load error: \(error.localizedDescription)") }
+                guard let ad, let vc = topViewController(),
+                      UIApplication.shared.applicationState == .active else { return self.finish() }
+                ad.fullScreenContentDelegate = self
+                self.ad = ad
+                ad.present(from: vc)
+            }
+        }
+    }
+
+    func adDidDismissFullScreenContent(_ ad: FullScreenPresentingAd) { finish() }
+
+    func ad(_ ad: FullScreenPresentingAd, didFailToPresentFullScreenContentWithError error: Error) {
+        print("App open ad present error: \(error.localizedDescription)")
+        finish()
+    }
+
+    private func finish() {
+        ad = nil
+        finished = true
     }
 }
 

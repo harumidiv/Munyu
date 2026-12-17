@@ -127,7 +127,7 @@ enum Story {
   }
 
   /// The next thing to do, for anyone who has lost the thread.
-  static func errand(in store: UserDefaults = .standard) -> String {
+  static func errand(in store: UserDefaults = SaveFile.current.store) -> String {
     let total = BerryBook.total(in: store)
     if total == BerryBook.limit { return "むにゅの実がぜんぶそろった！ 好きなコースで遊ぼう" }
     if let next = Stage.courses.sorted(by: { $0.price < $1.price }).first(where: { $0.price > total }) {
@@ -138,21 +138,21 @@ enum Story {
   }
 
   /// The colour that has returned to the castle garden.
-  static func colour(in store: UserDefaults = .standard) -> CGFloat {
+  static func colour(in store: UserDefaults = SaveFile.current.store) -> CGFloat {
     0.55 + 0.45 * CGFloat(BerryBook.total(in: store)) / CGFloat(BerryBook.limit)
   }
 
   // MARK: What has been told
 
-  static func heard(_ tale: Tale, in store: UserDefaults = .standard) -> Bool {
+  static func heard(_ tale: Tale, in store: UserDefaults = SaveFile.current.store) -> Bool {
     store.bool(forKey: "story.\(tale.id)")
   }
-  static func finish(_ tale: Tale, in store: UserDefaults = .standard) {
+  static func finish(_ tale: Tale, in store: UserDefaults = SaveFile.current.store) {
     store.set(true, forKey: "story.\(tale.id)")
   }
 
   /// The tale to tell on entering a place, if any is due.
-  static func due(at id: Stage.ID, in store: UserDefaults = .standard) -> Tale? {
+  static func due(at id: Stage.ID, in store: UserDefaults = SaveFile.current.store) -> Tale? {
     if id == .hub {
       if !heard(opening, in: store) { return opening }
       if BerryBook.has(.goal, .night, in: store), !heard(ending, in: store) { return ending }

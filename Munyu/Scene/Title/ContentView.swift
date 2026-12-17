@@ -30,29 +30,51 @@ struct JumpPlan {
 }
 
 struct ContentView: View {
-  @AppStorage("playStairs") private var stairs = false
   @AppStorage("quiet") private var quiet = false
-  @AppStorage("stage") private var saved = ""
-  private var stage: Stage.ID { Stage.ID(rawValue: saved) ?? BerryBook.opening() }
+  @State private var stairs = false
+  /// Nothing is chosen yet when the app opens.
+  @State private var file: SaveFile?
+  @State private var stage = Stage.ID.hub
+  @ObservedObject private var launchAd = AppOpenAdManager.shared
 
   var body: some View {
-    if stairs {
-      StairGame { stairs = false }.statusBarHidden()
-    } else {
-      Adventure(stage: stage, quiet: $quiet) {
-        saved = $0.rawValue
-      } stairs: {
-        stairs = true
-      }
-      // Every course builds its own world.
-      .id(stage)
-        .ignoresSafeArea()
-        .statusBarHidden()
-        .task {
-          // The consent dialogs need a window that is already on screen.
-          try? await Task.sleep(for: .seconds(1))
-          RewardedAdManager.shared.start()
+    Group {
+      if !launchAd.finished {
+        // The launch picture stays until the ad is closed or given up.
+        LaunchPicture().overlay(alignment: .bottom) {
+          ProgressView().tint(.white).padding(12)
+            .background(Color(white: 0.2).opacity(0.6), in: Circle()).padding(16)
         }
+      } else if stairs {
+        StairGame { stairs = false }
+      } else if let file {
+        Adventure(stage: stage, quiet: $quiet) {
+          file.enter($0)
+          stage = $0
+        } stairs: {
+          stairs = true
+        } exit: {
+          self.file = nil
+        }
+        // Every course builds its own world.
+        .id(stage)
+        .ignoresSafeArea()
+      } else {
+        SaveSelect { chosen in
+          SaveFile.current = chosen
+          stage = BerryBook.opening()
+          file = chosen
+        } stairs: {
+          stairs = true
+        }
+      }
+    }
+    .statusBarHidden()
+    .task {
+      // The consent dialogs need a window that is already on screen.
+      try? await Task.sleep(for: .seconds(1))
+      AppOpenAdManager.shared.start()
+      RewardedAdManager.shared.start()
     }
   }
 }
