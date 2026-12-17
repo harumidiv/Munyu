@@ -1,0 +1,51 @@
+<!doctype html><meta charset="utf-8">
+<style>
+*{margin:0;box-sizing:border-box}
+html,body{overflow:hidden}
+#s{position:relative;overflow:hidden;font-family:"Hiragino Maru Gothic ProN";color:#fff}
+#s>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.copy{position:absolute;z-index:3;text-align:center;line-height:1.22;white-space:nowrap;filter:drop-shadow(0 .05em .12em #2a1f4066)}
+.t{position:relative;display:block;width:max-content;margin:auto}
+.t::before,.t::after{content:attr(data-t);position:absolute;inset:0}
+.t::before{-webkit-text-stroke:.27em #3d2c55;color:#3d2c55;stroke-linejoin:round;paint-order:stroke}
+.t::after{-webkit-text-stroke:.055em currentColor}
+.small{font-size:.66em}.big{color:#ffe45c}
+.strip{position:absolute;top:0;height:100%;overflow:hidden}
+.strip img{position:absolute;top:0;height:100%}
+.name{position:absolute;z-index:2;background:#fffffff0;color:#413551;border-radius:9em;padding:.42em .95em;font-weight:bold;-webkit-text-stroke:.03em #413551;transform:translateX(-50%);white-space:nowrap;box-shadow:0 2px 6px #3332}
+</style><div id=s></div>
+<script>
+const q=new URLSearchParams(location.search),W=+q.get('w'),H=+q.get('h'),d=q.get('d'),n=q.get('n'),s=document.getElementById('s');
+s.style.width=W+'px';s.style.height=H+'px';
+const phone=d=='iphone';
+// 場面: [画像, 小さい行, 大きい行, 見出しの中心x, 上端y, 文字の大きさ(画面の高さ比)]。phone は iPhone、wide は iPad と Duo。
+const shots={
+ '01_title':{src:'hero',a:'むにゅっと はねる！',b:'お菓子の国の 大冒険',phone:[.36,.05,.135],wide:[.5,.035,.1]},
+ '02_jump':{src:'guide',a:'長押しで ねらって',b:'びよーんと 大ジャンプ！',phone:[.5,.025,.105],wide:[.5,.035,.078]},
+ '03_worlds':{a:'ぜんぶ お菓子でできた',b:'5つの ひろい世界',phone:[.5,.05,.135],wide:[.5,.05,.105]},
+ '04_enemies':{src:'foes',b:'ふんづけて やっつけろ！',phone:[.5,.025,.105],wide:[.5,.03,.078]},
+ '05_boss':{src:'king',a:'突進をかわして',b:'カチコチ王に いどめ！',phone:[.5,.035,.108],wide:[.5,.05,.088]},
+ '06_ice':{src:'ice',a:'山頂から いっきに',b:'すべりおりろ！',phone:[.5,.04,.13],wide:[.5,.06,.1]},
+ '07_castle':{src:'castle',a:'額縁に とびこんで',b:'つぎの世界へ！',phone:[.48,.71,.12],wide:[.5,.75,.088]},
+ '08_story':{src:'story',b:'うばわれた「むにゅの実」を とりもどせ！',phone:[.5,.525,.088],wide:[.5,.6,.062]},
+};
+const k=shots[n],[x,y,f]=phone?k.phone:k.wide;
+if(k.src)s.innerHTML=`<img src="raw/${d}_${k.src}.png">`;
+else{
+ const w=[['island','しずくの島'],['jelly','ぷるぷる滝'],['chocolate','チョコ火山'],['ice','氷の大回転'],['night','星の天空城']],c=W/5,sl=H*.1;
+ w.forEach(([id,name],i)=>{
+  const l=i?i*c-sl/2:-sl,r=i<4?(i+1)*c+sl/2:W+sl,e=document.createElement('div');e.className='strip';
+  e.style.cssText=`left:${l}px;width:${r-l}px;clip-path:polygon(${i?sl:0}px 0,100% 0,calc(100% - ${i<4?sl:0}px) 100%,0 100%)`;
+  const mid=(i+.5)*c-l-sl*.22;
+  e.innerHTML=`<img src="raw/${d}_${id}_bare.png" style="left:${mid-W/2}px;width:${W}px">`;s.append(e);
+  const p=document.createElement('div');p.className='name';p.textContent=name;p.style.cssText=`left:${(i+.5)*c-sl*(i?.42:.15)}px;bottom:${H*.03}px;font-size:${Math.min(H*.042,c*.11)}px`;s.append(p);
+ });
+ const v=document.createElementNS('http://www.w3.org/2000/svg','svg');v.setAttribute('style',`position:absolute;z-index:1;inset:0;width:${W}px;height:${H}px`);
+ v.innerHTML=[1,2,3,4].map(i=>`<line x1="${i*c+sl/2}" y1="0" x2="${i*c-sl/2}" y2="${H}" stroke="#fff" stroke-width="${H*.012}"/>`).join('');s.insertBefore(v,s.querySelector('.name'));
+}
+const line=(t,c)=>t?`<span class="t ${c}" data-t="${t}">${t}</span>`:'';
+const e=document.createElement('div');e.className='copy';e.innerHTML=line(k.a,'small')+line(k.b,'big');
+e.style.cssText=`left:${x*W}px;top:${y*H}px;transform:translateX(-50%);font-size:${f*H}px`;s.append(e);
+// 文字の本体を縁取りより手前に描く
+document.querySelectorAll('.t').forEach(t=>{const b=document.createElement('span');b.textContent=t.dataset.t;b.style.position='relative';t.textContent='';t.append(b)});
+</script>
