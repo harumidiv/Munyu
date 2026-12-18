@@ -496,6 +496,14 @@ extension CandyIsland {
     addBerry(node, at: s.center.at(s.height + 1.25))
   }
 
+  /// Puts the hidden berry back for a fresh run, unless it is already there.
+  func restoreSecretBerry() {
+    guard let key = stage.secret, secretBerry.parent == nil else { return }
+    secretBerry.removeAllActions()
+    for child in secretBerry.childNodes { child.removeFromParentNode() }
+    addBerry(secretBerry, over: surfaces[key])
+  }
+
   /// The chief's berry springs out where it fell, then waits to be picked up.
   func dropBerry(_ node: SCNNode, at point: Point) {
     node.removeAllActions()

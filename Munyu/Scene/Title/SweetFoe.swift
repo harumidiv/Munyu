@@ -384,9 +384,20 @@ final class SweetFoe: IslandFoe {
     let awake = simd_distance(p, home) < roam + 5 && abs(player.y - floor) < 2.2
     switch dash {
     case .aim:
-      // Waiting for the rider to arrive must not consume the warning time.
-      if !awake && simd_distance(position, home) <= 0.3 { dashTime = 0 }
-      let delta = awake ? p - position : home - position
+      guard awake else {
+        // With nobody to charge, waddle home instead of charging past it.
+        // Waiting must not consume the warning time either.
+        let back = home - position
+        let distance = simd_length(back)
+        if distance > 0.01 {
+          position += back / distance * min(distance, 1.6 * dt)
+          turn(towards: back)
+        }
+        squash = 1
+        dashTime = 0
+        return
+      }
+      let delta = p - position
       if simd_length(delta) > 0.01 {
         aim = simd_normalize(delta)
         turn(towards: delta)

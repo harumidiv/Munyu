@@ -43,14 +43,15 @@ extension Notification.Name {
 final class AdsBootstrap {
     static let shared = AdsBootstrap()
 
-    private var isStarted = false
+    /// 同意確認から SDK 起動までの途中
+    private var isStarting = false
     private(set) var isReady = false
     private var readyHandlers: [() -> Void] = []
 
-    /// 起動後、画面が出てから一度だけ呼ぶ
+    /// 起動後、画面が出てから呼ぶ。通信できずに失敗していたら、次に呼んだときにやり直す
     func start() {
-        guard !isStarted else { return }
-        isStarted = true
+        guard !isReady, !isStarting else { return }
+        isStarting = true
         // EU などで必要な同意確認。AdMob の管理画面でメッセージを作っていなければ何も表示されない
         ConsentInformation.shared.requestConsentInfoUpdate(with: RequestParameters()) { [weak self] error in
             if let error { print("Consent info error: \(error.localizedDescription)") }
@@ -77,11 +78,13 @@ final class AdsBootstrap {
     private func startSDK() {
         guard ConsentInformation.shared.canRequestAds else {
             print("Ads: consent not obtained")
+            isStarting = false
             return
         }
         MobileAds.shared.start { [weak self] _ in
             DispatchQueue.main.async {
                 guard let self else { return }
+                self.isStarting = false
                 self.isReady = true
                 self.readyHandlers.forEach { $0() }
                 self.readyHandlers.removeAll()

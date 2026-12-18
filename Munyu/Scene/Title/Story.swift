@@ -53,7 +53,8 @@ enum Story {
     ])
 
   static let homecoming = Tale(
-    id: "homecoming",
+    // Players who brought home all 15 berries before the chiefs came hear it again at 20.
+    id: "homecoming\(BerryBook.limit)",
     beats: [
       .init(shot: .spire, text: "\(BerryBook.limit)個の むにゅの実が、\nぜんぶ お城に かえってきた！", cue: .homecoming),
       .init(shot: .castle, text: "王国は もとどおり、\nどこまでも やわらか。"),

@@ -615,7 +615,8 @@ private final class Staircase: SCNView {
   }
 
   private func kind(_ i: Int) -> Int {
-    if choice >= 0 { return choice }
+    // A stored choice from elsewhere must still name one of the three materials.
+    if choice >= 0 { return min(choice, 2) }
     if platform(i) == .pudding { return 1 }
     if platform(i) == .foam || platform(i) == .wax { return 0 }
     return [i % 3, 0, 1, 1, 2, i % 3, i % 3][i / 30 % 7]
@@ -739,6 +740,21 @@ private final class Staircase: SCNView {
   }
   override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { cancel() }
   @objc private func cancel() {
+    // Settle a jump already in the air, so leaving the app mid-flight can
+    // neither save a missed jump nor lose a good one.
+    if jump != nil {
+      if missed {
+        index = 0
+        landingOffset = 0
+      } else {
+        landingOffset = plan.gap - travel
+        index += 1
+      }
+      landed = CACurrentMediaTime()
+      self.jump = nil
+      rebuild()
+      arrived?(index)
+    }
     start = nil
     jump = nil
     depth = 0

@@ -439,7 +439,7 @@ final class IslandView: SCNView, SCNSceneRendererDelegate {
       UIAction { [weak self] _ in
         guard let self else { return }
         // A won course goes home through the warp hole, swirling.
-        if outcome == .victory { warpHome() } else { travel(to: .hub) }
+        if outcome == .victory || cleared { warpHome() } else { travel(to: .hub) }
       }, for: .touchUpInside)
     stay.setTitle("ワープホールまで歩く", for: .normal)
     stay.titleLabel?.font = .boldSystemFont(ofSize: 17)
@@ -836,7 +836,14 @@ final class IslandView: SCNView, SCNSceneRendererDelegate {
     let king = ready ? (defaults.object(forKey: key("King")) as? Int ?? 3) : 3
     // A finished run starts over the next time the rider jumps in.
     let fresh = lives == 0 || king == 0
-    carried = fresh ? 0 : defaults.integer(forKey: key("Carried")) & 0b1111
+    carried = defaults.integer(forKey: key("Carried")) & 0b1111
+    if fresh && king == 0 {
+      // The course was cleared but the walk to the warp was cut short,
+      // by the app closing or by leaving through the save files.
+      bankBerries()
+    } else if fresh {
+      carried = 0
+    }
     defaults.set(carried, forKey: key("Carried"))
     if holds(.secret) { world.secretBerry.removeFromParentNode() }
     if fresh {
@@ -872,7 +879,8 @@ final class IslandView: SCNView, SCNSceneRendererDelegate {
     defaults.set(outcome == .victory || cleared ? 0 : boss.health, forKey: key("King"))
     if let chief { defaults.set(chief.health, forKey: key("Chief")) }
     chiefDot?.isHidden = chief?.defeated ?? true
-    hearts.text = String(repeating: "♥ ", count: lives) + String(repeating: "♡ ", count: 3 - lives)
+    let shown = min(3, max(0, lives))
+    hearts.text = String(repeating: "♥ ", count: shown) + String(repeating: "♡ ", count: 3 - shown)
     hearts.accessibilityLabel = "残りライフ \(lives)"
     enemyLabel.isHidden = !stage.isCourse
     enemyLabel.text = "敵 \(mask.nonzeroBitCount)/\(enemies.count)   \(berryRow)"
@@ -895,6 +903,8 @@ final class IslandView: SCNView, SCNSceneRendererDelegate {
     if !won {
       hearts.isHidden = false
       rider.tumble()
+      // Retry the ad set-up if it failed at launch, e.g. while offline.
+      AdsBootstrap.shared.start()
     }
     let first = won && carry(.goal)
     if first { world.celebrateBerry(at: position.at(y + 1.9)) }
@@ -909,7 +919,8 @@ final class IslandView: SCNView, SCNSceneRendererDelegate {
       : "\(stage.objective) \(score.nonzeroBitCount) / \(stage.drops.count)　　やっつけた敵 \(enemies.filter{$0.defeated}.count) / \(enemies.count)"
     replay.setTitle("最初からやり直す", for: .normal)
     // Starting over would drop the berries, which only the warp takes home.
-    replay.isHidden = won
+    replay.isHidden = won || cleared
+    if cleared { home.setTitle("ワープでお城へ", for: .normal) }
     revival.isHidden = won
     stay.isHidden = !won
     home.setTitle(won ? "ワープでお城へ" : "お城の広場へ", for: .normal)
@@ -950,7 +961,9 @@ final class IslandView: SCNView, SCNSceneRendererDelegate {
 
   private func watchAdToRevive() {
     guard outcome == .gameOver, !watchingAd else { return }
-    watchingAd = RewardedAdManager.shared.show { [weak self] earned in
+    // Set the flag first: the ad may report back before show returns.
+    watchingAd = true
+    let shown = RewardedAdManager.shared.show { [weak self] earned in
       guard let self else { return }
       watchingAd = false
       if earned {
@@ -959,6 +972,7 @@ final class IslandView: SCNView, SCNSceneRendererDelegate {
         resultMessage.text = "広告を最後まで見ると、続きから遊べるよ"
       }
     }
+    if !shown { watchingAd = false }
     updateRevival()
   }
 
@@ -1004,6 +1018,7 @@ final class IslandView: SCNView, SCNSceneRendererDelegate {
     heartDrops.removeAll()
     cleared = false
     warpArmed = false
+    if !BerryBook.has(.secret, stage.id, in: file.store) { world.restoreSecretBerry() }
     carried = 0
     file.store.set(0, forKey: key("Carried"))
     world.warp.removeAllActions()
@@ -1390,7 +1405,11 @@ final class IslandView: SCNView, SCNSceneRendererDelegate {
     grace = max(0, grace - dt)
     for enemy in enemies { enemy.patrol(playTime, player: position.at(y), dt: dt) }
     chief?.patrol(playTime, player: position.at(y), dt: dt)
-    if let chief, let radius = chief.takeImpact() { shake(from: chief, radius: radius) }
+    if let chief, let radius = chief.takeImpact() {
+      shake(from: chief, radius: radius)
+      // The wave may have taken the last heart.
+      if complete { return }
+    }
     let summit = world.arena
     let inArena = stage.goal == .king && ready && !cleared && y >= summit.height - 0.1 && summit.contains(position, margin: 0.18)
     if inArena != fighting {
@@ -2239,6 +2258,8 @@ extension IslandView {
   }
 
   private func hurt(by enemy: IslandFoe, offset: GroundPoint) {
+    // A second hit in the same frame must not take a heart the rider no longer has.
+    guard !complete, lives > 0 else { return }
     let distance = simd_length(offset)
     lives -= 1
     updateCombat()

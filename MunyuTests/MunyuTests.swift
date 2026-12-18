@@ -236,6 +236,23 @@ final class SweetFoeTests: XCTestCase {
         XCTAssertGreaterThan(farthest, 2, "It slides at the rider")
     }
 
+    func testWalrusWaddlesHomeWhenTheRiderLeaves() {
+        let walrus = SweetFoe(.walrus, home: .zero, roam: 3, height: 0, phase: 0)
+        // Lure it to the rim, then walk far away.
+        for frame in 0..<Int(4 / step) {
+            walrus.patrol(Float(frame) * step, player: .init(0, 0, 2.5), dt: step)
+        }
+        let away = SIMD3<Float>(40, 0, 40)
+        for frame in 0..<Int(6 / step) {
+            walrus.patrol(Float(frame) * step, player: away, dt: step)
+        }
+        // Once home it stays there instead of charging from rim to rim.
+        for frame in 0..<Int(4 / step) {
+            walrus.patrol(Float(frame) * step, player: away, dt: step)
+            XCTAssertLessThan(simd_length(walrus.position), 0.35)
+        }
+    }
+
     func testMoonOwlSinksWithinReach() {
         let owl = SweetFoe(.moonOwl, home: .zero, roam: 2, height: 0, phase: 0)
         var lowest: Float = .infinity, highest: Float = 0
@@ -661,7 +678,7 @@ final class StoryTests: XCTestCase {
     for course in Stage.courses {
       for berry in BerryBook.Berry.allCases { BerryBook.award(berry, course.id, in: store) }
     }
-    XCTAssertEqual(Story.due(at: .hub, in: store)?.id, "homecoming")
+    XCTAssertEqual(Story.due(at: .hub, in: store)?.id, Story.homecoming.id)
     XCTAssertEqual(Story.colour(in: store), 1, accuracy: 0.001)
   }
 
