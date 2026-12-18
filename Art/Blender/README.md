@@ -8,11 +8,15 @@ Xcode の Copy Bundle Resources には Models フォルダだけを登録して�
 | --- | --- | --- |
 | Characters | [むにゅとホッピング](Characters/Munyu.blend) | [キャラクター](../../Preview/Models/Cast.png) |
 | Enemies | Guard、King、Mochi、Konpeito、Ghost | [敵とボス](../../Preview/Models/Cast.png) |
+| Enemies | HoneyBee、SodaCrab、Walrus、LavaDrake、MoonOwl | [各コースの中ボス（上段）](../../Preview/Models/Residents.png) |
+| Enemies | Sprout、SodaFish、Penguin、EmberPudding、Comet | [各コースの通常敵（下段）](../../Preview/Models/Residents.png) |
 | Collectibles | MunyuBerry、Drop | [むにゅの実](../../Preview/Models/MunyuBerry.png) |
 | Environment | Castle、Windmill、Bridge、Tree、Matcha、Gate、Lollipop、Portal | [建物と小物](../../Preview/Models/Village.png) |
 | Platforms | Macaron、Pudding、Foam、Jelly、Slime、Wax、WaxCracked | [足場](../../Preview/Models/Platforms.png) |
 
 「むにゅの実」は [props.py の berry()](props.py) に形状を定義しています。初回の書き出しや見本の作成時に `Collectibles/MunyuBerry.blend` がなければ自動で作成します。作成後は他のモデルと同じように編集できます。天空城の「月のしずく」はゲーム側で Drop の色を変え、輪を加えています。
+
+各コースの敵の初期形状は [residents.py](residents.py) で作成します。中ボスの王冠はモデルの一部です。羽・ハサミ・ひれは `ArmL` と `ArmR`、チョコ竜と火のこプリンの炎は `Flame` を支点に [SweetFoe.swift](../../Munyu/Scene/Title/SweetFoe.swift) で動きます。名前と原点を維持してください。
 
 ## 形を直してゲームに反映する
 
@@ -47,6 +51,6 @@ fi
 "$BLENDER" --background --factory-startup --python-exit-code 1 --python Art/Blender/preview.py
 ```
 
-Cycles で [Preview/Models](../../Preview/Models) に3枚の見本を出力します。ゲーム内の照明、配色、動作とは差があります。
+Cycles で [Preview/Models](../../Preview/Models) に4枚の見本を出力します。末尾に `-- Residents` を付けると各コースの敵だけを描画できます。ゲーム内の照明、配色、動作とは差があります。
 
 `build.py -- create` は `.blend` が存在しないモデルに限り、初期形状を作成してUSDZも出力します。通常の編集後は `export` を使います。

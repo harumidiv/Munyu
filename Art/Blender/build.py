@@ -9,6 +9,7 @@ sys.path.insert(0, str(HERE))
 sys.dont_write_bytecode = True
 from mesh import Model
 import cast
+import residents
 import scenery
 import platforms
 import props
@@ -16,6 +17,7 @@ from usdz import pack
 
 RECIPES = {
     'Characters/Munyu': cast.rider,
+    **{'Enemies/'+name: recipe for name, recipe in residents.recipes.items()},
     'Enemies/Guard': lambda: cast.guard(False),
     'Enemies/King': lambda: cast.guard(True),
     'Enemies/Mochi': lambda: cast.sweet('Mochi'),
@@ -107,6 +109,10 @@ def create_scene(model, source):
 PIVOTS = {
     'Munyu': {'Coil':'Root', 'Rider':'Root', 'Head':'Rider',
               'EarL':'Head', 'EarR':'Head', 'EyeL':'Head', 'EyeR':'Head'},
+    **{name: {'ArmL': 'Root', 'ArmR': 'Root'}
+       for name in ('HoneyBee', 'SodaCrab', 'Walrus', 'MoonOwl')},
+    'LavaDrake': {'Flame': 'Root'},
+    'EmberPudding': {'Flame': 'Root'},
     'Guard': {'Lid':'Root'},
     'King': {k:'Root' for k in ('Lid','FistL','FistR','Jewel0','Jewel1','Jewel2')},
     'Mochi': {'Face':'Root'},

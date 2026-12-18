@@ -114,6 +114,17 @@ struct Stage {
     }
   }
 
+  var enemyGuide: String {
+    switch id {
+    case .hub: return "王冠の中ボスは金ぶちの紫の点。倒すとむにゅの実を落とすよ"
+    case .island: return "ふたば豆は1回、もちは2回踏もう。花畑のハチは赤い印の場所に急降下！"
+    case .jelly: return "ソーダうおは下りてきたら踏もう。2つ目の輪の右にいるカニの波はジャンプ！"
+    case .ice: return "ペンギンは折り返しを狙おう。最初のカーブ右の雪原にセイウチがいるよ"
+    case .chocolate: return "火のこプリンと火口の手前のチョコ竜は、炎が消えたら踏もう。プレスも効くよ！"
+    case .night: return "流れ星の子と真ん中の星にいるフクロウは、低く飛ぶときに踏もう！"
+    }
+  }
+
   var allDrops: Int { (1 << drops.count) - 1 }
   var isCourse: Bool { goal != .none }
   static var courses: [Stage] { ID.allCases.map(Stage.named).filter(\.isCourse) }
@@ -137,8 +148,10 @@ struct Chief {
   let surface: Int
   let center: GroundPoint
   let roam: Float
-  /// Multiplies the model's own colours, so each course's chief looks local.
-  let colour: Int
+
+  func spawn(on floor: IslandSurface) -> SweetFoe {
+    SweetFoe(kind, home: center, roam: roam, height: floor.height, phase: 0.6)
+  }
 }
 
 /// Four berries in every course. They outlive a game over and a replay.
@@ -297,11 +310,8 @@ private struct Land {
     let p = GroundPoint(x, z)
     foes.append(.init(surface: top(p), center: p, kind: .iron(path)))
   }
-  func chief(
-    _ name: String, _ kind: SweetFoe.Kind, _ x: Float, _ z: Float, roam: Float, colour: Int
-  ) -> Chief {
-    let p = GroundPoint(x, z)
-    return Chief(name: name, kind: kind, surface: top(p), center: p, roam: roam, colour: colour)
+  func chief(_ name: String, _ kind: SweetFoe.Kind, on surface: Int, roam: Float) -> Chief {
+    Chief(name: name, kind: kind, surface: surface, center: surfaces[surface].center, roam: roam)
   }
   mutating func ghost(over stone: Int) {
     foes.append(
@@ -351,40 +361,42 @@ extension Stage {
     let step = land.pad(6, -65.2, 1.6, .foam)
     let secret = land.pad(9.7, -68.7, 3.6, .macaron(0xffd24f), 1.5)
 
+    // A low flower bed on the central path. The rider can step up from either side.
+    let garden = land.cake(0, -10.6, 5.6, 0.48)
+    let chief = land.chief("みつばち女王", .honeyBee, on: garden, roam: 3.2)
+
     // The order is the bit order of the saved progress. Only append to it.
-    land.iron(0, 15.5, .init(2.6, 0))
-    land.foe(.mochi, -24.5, -0.5, 2.4)
+    land.foe(.sprout, 0, 15.5, 2.4)
+    land.foe(.sprout, -24.5, -0.5, 2.4)
     land.foe(.konpeito, 24, 1.5, 1.2)
     land.iron(-25, -14, .init(0.6, 2.4))
-    land.foe(.mochi, 29, -9, 2.4)
+    land.foe(.sprout, 29, -9, 2.4)
     land.iron(-13, 8, .init(1.7, 0))
     land.foe(.konpeito, -29.5, -41, 1.8)
     land.iron(37, 1, .init(0, 1.5))
     land.foe(.mochi, -53.8, -8, 2)
     land.foe(.konpeito, 25, -31, 1)
     land.iron(4, -31.5, .init(1.8, 0))
-    land.foe(.mochi, -6, 1, 2.8)
-    land.foe(.konpeito, 8, -10, 1.4)
+    land.foe(.sprout, -6, 1, 2.8)
+    land.foe(.sprout, 9, -10, 1.4)
     land.foe(.mochi, 57, -22.6, 2)
     land.ghost(over: strait[0])
     land.ghost(over: gap[0])
     land.ghost(over: gap[1])
     land.ghost(over: step)
-    land.foe(.mochi, 8.5, 17, 2)
-    land.foe(.mochi, -14, -17, 2.8)
+    land.foe(.sprout, 8.5, 17, 2)
+    land.foe(.sprout, -14, -17, 2.8)
     land.foe(.konpeito, 10, -25, 1.2)
     land.iron(-33, 1.5, .init(2.4, 0))
-    land.foe(.mochi, 32, -30, 1.4)
+    land.foe(.sprout, 32, -30, 1.4)
     land.foe(.mochi, -12, -42, 1)
 
-    land.tree(0x64ba62, [(6, 22), (-6, 22), (15, 15), (-17, 15), (-4, -14), (19, -12), (-20, 9)])
+    land.tree(0x64ba62, [(6, 22), (-6, 22), (15, 15), (-17, 15), (-7, -15), (19, -12), (-20, 9)])
     land.tree(0xff909c, [(-39, 0), (-24, -19), (-41, -17), (-36, 4), (-4.86, -50.25), (4.86, -50.25)])
     land.tree(0xffb248, [(38, -10), (27, 6), (42, -2), (24, -14)])
     land.tree(0xba94ef, [(33, -38), (22.5, -37), (28, -27.5), (34.5, -32), (25, -40)])
     land.tree(0x83d9f1, [(-33, -45.5), (-34.5, -38.5), (-55.5, -11), (59, -19.5), (53, -19.5)])
     land.tree(0x66c9a4, [(-15, -30), (17, -33), (-17.5, -50), (-9.5, -53), (11.8, -52.2), (1.5, -22)])
-    // The chief waits at the foot of the mountain, on the way to the windmill.
-    let chief = land.chief("もちもち親分", .mochi, -13, -29.5, roam: 3.4, colour: 0xffffff)
     _ = (meadow, west, foot, cove)
     var course = Stage(
       id: .island, name: "しずくの島", intro: "カチコチ王が風車を止めた！ 金のしずくを5つ集めよう",
@@ -435,17 +447,16 @@ extension Stage {
     land.stones(bank, pools[3], [blue, .foam])
     land.pad(-31.7, -11, 7.3, .foam)
     let secret = land.pad(-36, -13, 9.2, .macaron(0xffd24f), 1.5)
-    // A ledge beside the second pool where the chief keeps watch.
-    let ledge = land.cake(22, 0, 6.5, 6.5)
-    land.stones(pools[1], ledge, [blue, .foam])
-    let chief = land.chief("ぷるぷるゼリー大将", .jelly, 22, 0, roam: 2.2, colour: 0xffffff)
-    land.foe(.mochi, 3, 25, 2.1)
-    land.foe(.mochi, -8, 10, 1.1)
-    land.foe(.konpeito, 6, -2, 0.85)
-    land.foe(.mochi, 19, -17, 1.2)
+    // The crab pool shares a walkable rim with the second landing.
+    let ledge = land.cake(13.9, -3, 6.3, 6.5)
+    let chief = land.chief("ラムネガニ大将", .sodaCrab, on: ledge, roam: 2.2)
+    land.foe(.sodaFish, 3, 25, 2.1)
+    land.foe(.sodaFish, -8, 10, 1.1)
+    land.foe(.sodaFish, 5.6, -1.5, 0.8)
+    land.foe(.sodaFish, 19, -17, 1.2)
     land.foe(.konpeito, 2, -34, 1.1)
-    land.foe(.mochi, -20, -40, 1.3)
-    land.foe(.mochi, -22, -12, 2.1)
+    land.foe(.sodaFish, -20, -40, 1.3)
+    land.foe(.sodaFish, -22, -12, 2.1)
     land.iron(-18, -27, .init(1.8, 0))
     land.iron(-6, -56, .init(3.4, 0))
     land.tree(0x77eefa, [(-6, 26), (-15, 11), (1, 1), (20, -20), (-4, -33), (-21, -44)])
@@ -481,7 +492,7 @@ extension Stage {
       line.append(.init(x, z))
       if gate { gates.append(key) }
       if i % 5 == 1 && i > 1 && i < 26 {
-        land.iron(x, z - 0.7, .init(1.9, 0))
+        land.foe(.penguin, x, z - 0.7, 1.75)
       }
     }
     let finish = line.count - 1
@@ -489,12 +500,12 @@ extension Stage {
     let shelf = land.cake(-22, -15.2, 5.2, 7.5)
     land.pad(-29.8, -15.2, 8.8, .foam)
     let secret = land.pad(-34, -17.2, 10.4, .macaron(0xffd24f), 1.5)
-    // A snowfield off the first turn, a little below the course.
-    let field = land.cake(24, 20, 5.8, 10.4)
-    land.stones(4, field, [.foam])
-    let chief = land.chief("ゆきだるま親分", .snowman, 24, 20, roam: 2.8, colour: 0xffffff)
+    // Slide straight onto the snowfield from the first bend, or continue downhill.
+    let field = land.cake(19.2, 21.6, 6.1, 11.12)
+    let chief = land.chief("氷山セイウチ", .walrus, on: field, roam: 3.2)
     land.foe(.mochi, -22, -15, 2)
-    land.foe(.konpeito, -12.6, -79.6, 0.8)
+    land.foe(.penguin, -12.6, -79.6, 0.8)
+    land.foe(.penguin, 0, 37.6, 2.1)
     land.tree(0x9defff, [(-4, 42), (4, 42), (-23, -19), (-7, -83), (-11.9, -83)])
     var course = Stage(
       id: .ice, name: "しゃりしゃり氷の大回転", intro: "山頂から一気に滑ろう！ 旗の間を5か所通過しよう",
@@ -553,23 +564,25 @@ extension Stage {
       return land.pad(top.center.x, top.center.y, top.height + 0.56, .wax)
     }
 
-    land.iron(1, 17, .init(2.4, 0))
-    land.foe(.konpeito, -10, -4, 1.4)
-    land.foe(.mochi, -29, -2, 2)
-    land.foe(.konpeito, 29, -3, 1)
+    // A cooled shelf between the first pudding and the volcanic cone.
+    let shelf = land.cake(0, -0.65, 5.3, 1.42)
+    let chief = land.chief("とろ火のチョコ竜", .lavaDrake, on: shelf, roam: 1.95)
+    land.foe(.emberPudding, 1, 17, 1.9)
+    land.foe(.emberPudding, -10, -4, 1.4)
+    land.foe(.emberPudding, -29, -2, 2)
+    land.foe(.emberPudding, 29, -3, 1)
     land.iron(-25, -34, .init(1.6, 1.2))
     land.foe(.mochi, 24, -35, 1.8)
-    land.foe(.konpeito, 5.8, -52, 0.8)
+    land.foe(.emberPudding, 5.8, -52, 0.8)
     land.ghost(over: d[1])
     land.ghost(over: e[1])
-    land.foe(.mochi, 5.5, 25, 2)
-    land.foe(.mochi, 14.5, -15, 1.4)
-    land.foe(.konpeito, -14.6, -17, 1)
+    land.foe(.emberPudding, 5.5, 25, 2)
+    land.foe(.emberPudding, 14.5, -15, 1.4)
+    land.foe(.emberPudding, -14.6, -17, 1)
     land.ghost(over: b[1])
     land.ghost(over: c[1])
     land.foe(.mochi, -5.8, -51.8, 1)
 
-    let chief = land.chief("こげこんぺい親分", .konpeito, -4, -1, roam: 1.6, colour: 0xc98a6a)
     land.tree(0xffb248, [(-9, 28), (-42, -2), (40, 0), (-36, -33), (35, -32), (14, -4)])
     land.tree(0xff849d, [(9, 29), (-34, 1), (28, -11), (-23, -43), (23, -44), (-14, -6)])
     land.tree(0xffd08a, [(10.5, 17), (-30, -13), (6, -60.5), (-6, -60.5), (12, -24.5)])
@@ -604,7 +617,9 @@ extension Stage {
   static let night: Stage = {
     var land = Land()
     land.cake(0, 27, 7, 2)
-    let planet = land.cake(0, 0, 10, 5)
+    let planet = land.cake(0, 0, 11, 5)
+    // All five routes meet around the owl's orbit.
+    let chief = land.chief("三日月フクロウ", .moonOwl, on: planet, roam: 3)
     let blue = Footing.jelly(0x8fb4ff), plum = Footing.jelly(0xd58bff)
     var moons = [0], movers = [Int: Mover]()
     for i in 1...4 {
@@ -612,7 +627,7 @@ extension Stage {
       let x = 27 * sin(a), z = 27 * cos(a)
       let moon = land.cake(x, z, 7, abs(i * 2 - 5) == 1 ? 8 : 5)
       moons.append(moon)
-      land.foe(i % 2 == 0 ? .konpeito : .mochi, x + 3, z + 2, 1.4)
+      land.foe(.comet, x + 3, z + 2, 1.4)
       land.tree(0xffd488, [(x - 4.9, z + 2)])
     }
     for (i, moon) in moons.enumerated() {
@@ -633,13 +648,9 @@ extension Stage {
     land.stones(shortcut, moons[2], [plum])
     land.pad(33, -9, 9, blue)
     let secret = land.pad(39, -9, 11.5, .macaron(0xffd24f), 1.5)
-    // A lone moon to the west, where the chief floats among the stars.
-    let lone = land.cake(-34, -9, 6, 7)
-    land.stones(moons[4], lone, [blue, .foam])
-    let chief = land.chief("わたあめおばけ大将", .ghost, -34, -9, roam: 2.6, colour: 0xd9c8ff)
-    land.iron(0, 4, .init(4.4, 0))
-    land.foe(.mochi, -4, -2, 2)
-    land.foe(.konpeito, 4, -2, 1.4)
+    land.foe(.comet, 0, 7.4, 2.4)
+    land.foe(.mochi, -7.5, -2, 1.4)
+    land.foe(.comet, 7.5, -2, 1.4)
     land.tree(0x8fe0ff, [(-4.8, 26), (4.8, 26), (0, -7)])
     var course = Stage(
       id: .night, name: "星めぐりの天空城", intro: "ふわっと飛んで、月のしずくを5つ集めよう",
@@ -699,6 +710,10 @@ extension Stage {
     for key in drops {
       disk(surfaces[key].center, half * 0.063, 0x893c42)
       disk(surfaces[key].center, half * 0.047, 0xffd02f)
+    }
+    if let chief {
+      disk(chief.center, half * 0.073, 0xffd24f)
+      disk(chief.center, half * 0.052, 0x982be2)
     }
     disk(spawn, half * 0.06, 0xffffff)
     disk(spawn, half * 0.043, 0x264596)

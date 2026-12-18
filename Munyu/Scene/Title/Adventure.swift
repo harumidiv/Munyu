@@ -142,6 +142,7 @@ final class IslandView: SCNView, SCNSceneRendererDelegate {
   /// Actors that only appear in the story.
   private let cast = SCNNode()
   private var actor: IronGuard?
+  private var portraitChief: SweetFoe?
   private var colour: CGFloat = 1
   private let radar = UIView(),
     pointer = UIImageView(image: UIImage(systemName: "location.north.fill"))
@@ -198,9 +199,7 @@ final class IslandView: SCNView, SCNSceneRendererDelegate {
       root.addChildNode(enemy.node)
     }
     if let spec = stage.chief {
-      let big = SweetFoe(
-        spec.kind, home: spec.center, roam: spec.roam,
-        height: world.surfaces[spec.surface].height, phase: 0.6, chief: true, colour: spec.colour)
+      let big = spec.spawn(on: world.surfaces[spec.surface])
       chief = big
       root.addChildNode(big.node)
     }
@@ -309,9 +308,13 @@ final class IslandView: SCNView, SCNSceneRendererDelegate {
         guard let self, !self.complete, !self.overview, self.tale == nil, self.tipUntil < CACurrentMediaTime(),
           self.window != nil
         else { return }
-        self.say(
-          self.stage.isCourse
-            ? "むにゅの実は4つ！ ゴール・敵の全滅・王冠の親分・隠しルート" : "走りながら着地に合わせてジャンプを3回！ 3段ジャンプになるよ", seconds: 5)
+        if let spec = self.stage.chief, self.chief?.defeated == false {
+          self.say("紫の点は中ボス「\(spec.name)」！ 倒してむにゅの実を手に入れよう", seconds: 5)
+        } else if self.stage.isCourse {
+          self.say("むにゅの実は4つ！ ゴール・敵の全滅・中ボス・隠しルート", seconds: 5)
+        } else {
+          self.say("走りながら着地に合わせてジャンプを3回！ 3段ジャンプになるよ", seconds: 5)
+        }
       }
     }
   }
@@ -487,7 +490,8 @@ final class IslandView: SCNView, SCNSceneRendererDelegate {
         self?.say("走って着地のたびにポン・ポン・ポン！で3段ジャンプ・壁に触れてもう一度で壁キック", seconds: 8)
       },
       UIAction(title: "敵の倒し方", image: UIImage(systemName: "crown")) { [weak self] _ in
-        self?.say("金色は踏んでOK！ もちは2回、王冠は3回。トゲにはプレス。もちと親分はハートを落とすよ", seconds: 7)
+        guard let self else { return }
+        say(stage.enemyGuide, seconds: 7)
       },
       UIAction(
         title: "進行方向へ自動回転", image: UIImage(systemName: "camera"), state: autoTurn ? .on : .off
@@ -1837,7 +1841,16 @@ extension IslandView {
     var throne = false, portrait = false
     if case .throne = beat.shot { throne = true }
     if case .hero = beat.shot { portrait = true }
-    hero.isHidden = throne
+    // Use a fresh pose when replaying the encounter after a defeat.
+    portraitChief?.node.removeFromParentNode()
+    portraitChief = nil
+    if case .chief = beat.shot, let spec = stage.chief {
+      let visitor = spec.spawn(on: world.surfaces[spec.surface])
+      cast.addChildNode(visitor.node)
+      portraitChief = visitor
+    }
+    chief?.node.isHidden = portraitChief != nil
+    hero.isHidden = throne || portraitChief != nil
     if stage.goal == .king { boss.node.isHidden = portrait }
     if case .duo = beat.shot, actor == nil {
       // The king stands next to the rider, both facing the castle.
@@ -1885,6 +1898,8 @@ extension IslandView {
     fx.endSpeech()
     tale = nil
     actor = nil
+    portraitChief = nil
+    chief?.node.isHidden = false
     cast.childNodes.forEach { $0.removeFromParentNode() }
     storyPanel.isHidden = true
     for control in hud { control.isHidden = false }
@@ -2025,6 +2040,11 @@ extension IslandView {
       let place = world.finish.at(world.arena.height)
       (eye, target) = (place + .init(4.5, 5, 13), place + .init(0, 1.5, -1))
       push = 0.22
+    case .chief:
+      guard let visitor = portraitChief else { return }
+      let focus = visitor.position.at((visitor.top + visitor.base) / 2)
+      (eye, target) = (focus + .init(1.85, 2.1, 6.6), focus)
+      visitor.node.simdEulerAngles.y = 0.22 + 0.15 * sin(pageTime * 2)
     case .target:
       let s = world.surfaces[world.dropSpots.first ?? 0]
       let place = s.center.at(s.height)
@@ -2065,7 +2085,7 @@ extension IslandView {
       }
       updateCombat()
     }
-    guard foe.defeated, foe.kind == .mochi else { return }
+    guard foe.defeated, foe.chief || foe.kind == .mochi else { return }
     let heart = world.dropHeart(at: foe.position.at(foe.floor + 0.6))
     heartDrops.append((heart, foe.position, foe.floor))
   }
@@ -2103,7 +2123,7 @@ extension IslandView {
       return
     }
     if bossLabel.isHidden && CACurrentMediaTime() > tipUntil {
-      say(holds(.chief) ? chief.hint : "王冠の親分だ！ 倒すとむにゅの実を落とすよ", seconds: 3)
+      say(chief.hint, seconds: 3.5)
     }
     bossLabel.text =
       "\(spec.name)   " + String(repeating: "◆", count: chief.health)
@@ -2205,7 +2225,7 @@ extension IslandView {
     return true
   }
 
-  /// A jelly chief's landing sends a wave along its ledge. Only a rider in the air is safe.
+  /// A crab's landing sends a wave along its ledge. Only a rider in the air is safe.
   private func shake(from foe: SweetFoe, radius: Float) {
     let offset = position - foe.position
     // Out of sight, out of hearing.

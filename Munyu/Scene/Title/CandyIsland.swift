@@ -154,6 +154,7 @@ final class CandyIsland {
   private func plateau(_ s: IslandSurface, _ index: Int) {
     let group = SCNNode()
     let r = s.radius
+    if let chief = stage.chief, chief.surface == index { markCourt(group, chief) }
     if stage.id != .hub && stage.id != .island {
       terrain(group, s, index)
       let patch = group.flattenedClone()
@@ -651,6 +652,27 @@ extension CandyIsland {
     ring.ringSegmentCount = radius > 3 ? 64 : 36
     ring.pipeSegmentCount = 8
     return part(parent, ring, color, p)
+  }
+
+  /// The same gold rim as the radar icon. Keep the pattern flat so it cannot block a jump.
+  private func markCourt(_ group: SCNNode, _ chief: Chief) {
+    let radius = chief.roam + 1.35
+    hoop(group, 0xffca55, radius: radius, tube: 0.055, at: .init(0, 0.018, 0))
+    for i in 0..<12 {
+      let angle = Float(i) * .pi / 6
+      let p = ring(radius, 0.065, angle)
+      if stage.id == .island {
+        for j in 0..<5 {
+          let petal = ring(0.19, 0, Float(j) * 2 * .pi / 5)
+          ball(group, i.isMultiple(of: 2) ? 0xfff5ef : 0xff99b9, p + petal,
+               .init(0.15, 0.055, 0.15), segments: 8)
+        }
+        ball(group, 0xffbc30, p, .init(0.14, 0.085, 0.14), segments: 10)
+      } else {
+        let gem = SCNBox(width: 0.32, height: 0.07, length: 0.32, chamferRadius: 0.035)
+        part(group, gem, i.isMultiple(of: 3) ? 0xab50eb : 0xffed92, p).simdEulerAngles.y = angle + .pi / 4
+      }
+    }
   }
 
   private func cascade(on patch: SCNNode, surface: IslandSurface, index: Int) {
