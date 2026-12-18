@@ -176,12 +176,13 @@ final class StoryPanel: UIView {
   private let card = UIView(), name = UILabel(), words = UILabel(), mark = UILabel()
   private let leave = UIButton(type: .system)
   private let bars = [UIView(), UIView()]
-  private var line = Babble("", by: .none)
+  private var line: Babble?
+  private var reading: Task<Void, Never>?
   private var text = ""
-  private var shown = 0
+  private(set) var shown = 0
   private var began = 0.0
   /// The card slides in before anyone speaks.
-  static let pause = 0.3
+  private static let pause = 0.3
   var finished: Bool { shown >= text.count }
 
   override init(frame: CGRect) {
@@ -233,12 +234,25 @@ final class StoryPanel: UIView {
     return true
   }
 
-  /// Returns the line to be spoken, or nil when VoiceOver reads the caption.
-  func show(_ beat: Beat) -> Babble? {
+  func show(_ beat: Beat, prepared: Task<Feedback.Reading, Never>, feedback: Feedback) {
+    stopReading()
+    feedback.endSpeech()
     text = beat.text
-    line = Babble(text, by: beat.speaker)
-    began = CACurrentMediaTime()
     write(UIAccessibility.isVoiceOverRunning ? text.count : 0)
+    if !finished {
+      let earliest = CACurrentMediaTime() + Self.pause
+      reading = Task { [weak self] in
+        let voice = await prepared.value
+        guard let self, !Task.isCancelled else { return }
+        // A cold audio device can take longer than the card animation.
+        // Start both clocks together, even in that case.
+        self.line = voice.line
+        self.began = max(earliest, CACurrentMediaTime())
+        if self.window != nil, UIApplication.shared.applicationState == .active {
+          feedback.speak(voice, at: self.began)
+        }
+      }
+    }
     name.text = beat.speaker.rawValue
     name.isHidden = beat.speaker == .none
     name.backgroundColor = tint(beat.speaker == .king ? 0x604484 : 0xee5f86)
@@ -257,19 +271,27 @@ final class StoryPanel: UIView {
     ) { self.mark.transform = CGAffineTransform(translationX: 0, y: 4) }
     setNeedsLayout()
     UIAccessibility.post(notification: .screenChanged, argument: card)
-    return finished ? nil : line
   }
 
   /// Writes the caption in step with the voice, by the clock rather than by
   /// frames, as a slow frame does not slow the sound.
   func follow() {
-    guard !finished else { return }
-    let time = CACurrentMediaTime() - began - Self.pause
+    guard !finished, let line else { return }
+    let time = CACurrentMediaTime() - began
     let count = line.spoken(at: time)
     if count > shown { write(count) }
   }
 
-  func finish() { write(text.count) }
+  func stopReading() {
+    reading?.cancel()
+    reading = nil
+    line = nil
+  }
+
+  func finish() {
+    stopReading()
+    write(text.count)
+  }
 
   private func write(_ count: Int) {
     shown = count

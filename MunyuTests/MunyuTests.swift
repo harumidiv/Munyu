@@ -244,6 +244,39 @@ final class StageTests: XCTestCase {
         }
     }
 
+    func testEveryCourseHasAllThreeBerrySources() throws {
+        let previous = SaveFile.current
+        let domain = "MunyuTests.Berries"
+        let store = try XCTUnwrap(UserDefaults(suiteName: domain))
+        store.removePersistentDomain(forName: domain)
+        SaveFile.current = SaveFile(id: 1, store: store)
+        defer {
+            SaveFile.current = previous
+            store.removePersistentDomain(forName: domain)
+        }
+        XCTAssertEqual(BerryBook.limit, 15)
+        for stage in Stage.courses {
+            let world = CandyIsland(stage)
+            let secret = try XCTUnwrap(stage.secret, stage.name)
+            let pad = stage.surfaces[secret]
+            XCTAssertEqual(pad.candy, .macaron(0xffd24f), stage.name)
+            XCTAssertNotNil(world.secretBerry.parent, stage.name)
+            XCTAssertEqual(world.secretBerry.simdPosition, pad.center.at(pad.height + 1.25), stage.name)
+            XCTAssertNotEqual(secret, stage.summit, stage.name)
+            XCTAssertFalse(stage.foes.isEmpty, stage.name)
+            switch stage.goal {
+            case .berry:
+                XCTAssertNotNil(world.goalBerry.parent, stage.name)
+                XCTAssertTrue(world.goalBerry.isHidden, stage.name)
+                XCTAssertEqual(world.goalBerry.simdPosition, world.finish.at(world.arena.height + 1.25), stage.name)
+            case .king:
+                XCTAssertTrue(world.arena.contains(world.kingStart), stage.name)
+            case .none:
+                XCTFail(stage.name)
+            }
+        }
+    }
+
     func testBerriesAreCountedOnce() {
         let store = UserDefaults(suiteName: "StageTests")!
         store.removePersistentDomain(forName: "StageTests")
@@ -392,6 +425,44 @@ final class StoryTests: XCTestCase {
     store.removePersistentDomain(forName: "StoryTests")
   }
   override func tearDown() { store.removePersistentDomain(forName: "StoryTests") }
+
+  @MainActor
+  func testFirstCaptionWaitsForTheCourseToRender() throws {
+    let previous = SaveFile.current
+    let muted = Feedback.shared.quiet
+    SaveFile.current = SaveFile(id: 1, store: store)
+    defer {
+      SaveFile.current = previous
+      Feedback.shared.quiet = muted
+    }
+    Story.finish(Story.opening)
+    let scene = try XCTUnwrap(
+      UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let window = UIWindow(windowScene: scene)
+    window.rootViewController = UIViewController()
+    let view = IslandView(stage: .ice, muted: true)
+    view.frame = window.bounds
+    view.setup()
+    let panel = try XCTUnwrap(view.subviews.compactMap { $0 as? StoryPanel }.first)
+    let cover = try XCTUnwrap(view.subviews.last)
+    // Simulate a first frame that takes longer than the entire fade.
+    RunLoop.main.run(until: Date() + 0.7)
+    XCTAssertEqual(cover.alpha, 1)
+    XCTAssertTrue(panel.isHidden)
+    XCTAssertEqual(panel.shown, 0)
+
+    window.makeKeyAndVisible()
+    window.rootViewController?.view.addSubview(view)
+    defer { view.removeFromSuperview(); window.isHidden = true }
+    let deadline = Date() + 8
+    while panel.shown == 0 && Date() < deadline { RunLoop.main.run(until: Date() + 0.01) }
+    XCTAssertEqual(cover.alpha, 0)
+    XCTAssertFalse(panel.isHidden)
+    XCTAssertGreaterThan(panel.shown, 0, "Captions still advance when muted")
+    panel.skip?()
+    XCTAssertTrue(panel.isHidden)
+    XCTAssertNil(Story.due(at: .ice))
+  }
 
   func testOpeningComesFirstAndOnlyOnce() {
     XCTAssertNil(Story.due(at: .island, in: store), "The castle tells the opening first")
@@ -607,8 +678,7 @@ final class FeedbackTests: XCTestCase {
       guard let clip = audio as? AVAudioPlayer, clip.isPlaying else { return nil }
       return clip.url?.lastPathComponent
     }
-    // The first sound waits for all the others to be prepared.
-    RunLoop.main.run(until: Date() + 1.5)
+    // Request the very first sound before the other effects have been prepared.
     feedback.clang()
     XCTAssertEqual(playing(), "kan.mp3")
     feedback.stomp()

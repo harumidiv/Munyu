@@ -9,9 +9,7 @@ struct Adventure: UIViewRepresentable {
   let exit: () -> Void
 
   func makeUIView(context: Context) -> IslandView {
-    let view = IslandView(stage: .named(stage))
-    // The story may speak as soon as the view is set up.
-    view.setSound(muted: quiet)
+    let view = IslandView(stage: .named(stage), muted: quiet)
     view.setup()
     view.toggleSound = { quiet.toggle() }
     view.stairs = stairs
@@ -34,12 +32,12 @@ extension Footing {
   }
 }
 
-final class IslandView: SCNView {
+final class IslandView: SCNView, SCNSceneRendererDelegate {
   private let stage: Stage
   private let file = SaveFile.current
   private let world: CandyIsland
   private let hero = SCNNode(), cameraNode = SCNNode(), shadow = SCNNode()
-  private let fx = Feedback()
+  private let fx = Feedback.shared
   private let rider = PogoRider()
   private var enemies = [IslandFoe]()
   private lazy var boss = IronGuard(
@@ -95,6 +93,7 @@ final class IslandView: SCNView {
   private var score = 0
   private var leaving = false
   private let cover = UIView()
+  private var hasRendered = false
   private let home = UIButton(type: .system)
   /// Every drop found: the king or the last berry is waiting.
   private var ready: Bool { score == stage.allDrops }
@@ -120,6 +119,7 @@ final class IslandView: SCNView {
   private let replay = UIButton(type: .system), revival = UIButton(type: .system)
   private var watchingAd = false
   private var tale: Tale?
+  private var nextLine: Task<Feedback.Reading, Never>?
   private var page = 0
   private var pageTime: Float = 0, storyClock: Float = 0
   private var afterTale: (() -> Void)?
@@ -141,10 +141,17 @@ final class IslandView: SCNView {
   var enter: ((Stage.ID) -> Void)?
   var exit: (() -> Void)?
 
-  init(stage: Stage) {
+  init(stage: Stage, muted: Bool = false) {
     self.stage = stage
+    // Synthesize the first line while SceneKit builds the world.
+    let arrival = Story.due(at: stage.id)
+    tale = arrival
+    if let first = arrival?.beats.first {
+      nextLine = Feedback.prepareSpeech(first, muted: muted)
+    }
     world = CandyIsland(stage)
     super.init(frame: .zero, options: nil)
+    setSound(muted: muted)
   }
   required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
@@ -231,21 +238,41 @@ final class IslandView: SCNView {
     storyPanel.advance = { [weak self] in self?.turnPage() }
     storyPanel.skip = { [weak self] in self?.endTale() }
     addSubview(storyPanel)
-    tellStory()
     cover.backgroundColor = tint(theme.haze)
-    cover.isUserInteractionEnabled = false
     addSubview(cover)
-    UIView.animate(withDuration: 0.5, delay: 0.1) { self.cover.alpha = 0 }
-    tick()
+    if let tale { tellStory(tale) }
+    tintWorld(0)
+    animate(CACurrentMediaTime(), 0, travel: 0)
+    camera(0)
+    delegate = self
+    setNeedsDisplay()
     NotificationCenter.default.addObserver(
       self, selector: #selector(pauseInput), name: UIApplication.willResignActiveNotification,
       object: nil)
   }
 
+  /// Keep the destination's fog colour over the view until SceneKit has drawn
+  /// the opening shot. Before that, the Metal surface may still be black.
+  nonisolated func renderer(
+    _ renderer: SCNSceneRenderer, didRenderScene scene: SCNScene, atTime time: TimeInterval
+  ) {
+    DispatchQueue.main.async { [weak self] in
+      guard let self, !self.hasRendered, self.window != nil, !self.bounds.isEmpty else { return }
+      self.hasRendered = true
+      self.delegate = nil
+      self.cover.isUserInteractionEnabled = false
+      UIView.animate(withDuration: 0.5) { self.cover.alpha = 0 }
+      if self.tale != nil { self.readPage() } else { self.greet() }
+    }
+  }
+
   /// Tells whatever is due here, then hands over the controls.
-  private func tellStory() {
-    if !complete, let due = Story.due(at: stage.id) {
-      play(due) { [weak self] in self?.tellStory() }
+  private func tellStory(_ due: Tale?) {
+    if !complete, let due {
+      play(due) { [weak self] in
+        guard let self else { return }
+        self.tellStory(Story.due(at: self.stage.id))
+      }
     } else {
       greet()
     }
@@ -304,6 +331,7 @@ final class IslandView: SCNView {
     link?.invalidate()
     if window != nil {
       previousTime = 0
+      if !hasRendered { setNeedsDisplay() }
       let timer = CADisplayLink(target: self, selector: #selector(tick))
       timer.preferredFramesPerSecond = 60
       timer.add(to: .main, forMode: .common)
@@ -699,8 +727,9 @@ final class IslandView: SCNView {
       let target = Stage.named(portal.stage)
       let missing = target.price - BerryBook.total()
       if missing <= 0 {
-        fx.play(1, 3)
+        // The fade stops the previous gesture, so play the portal sound after it starts.
         travel(to: portal.stage)
+        fx.play(1, 3)
       } else {
         // The sheet is still stiff and bounces the rider back.
         knockback = GroundPoint(sin(portal.angle), cos(portal.angle)) * 7
@@ -1619,6 +1648,7 @@ final class IslandView: SCNView {
   }
 
   @objc private func tick() {
+    guard hasRendered else { return }
     let now = CACurrentMediaTime()
     let elapsed = previousTime == 0 ? 1 / 60.0 : min(0.05, now - previousTime)
     previousTime = now
@@ -1671,7 +1701,6 @@ extension IslandView {
     if stage.id == .hub { respawn(at: nil) }
     for control in hud { control.isHidden = true }
     bossLabel.isHidden = true
-    storyPanel.isHidden = false
     insertSubview(storyPanel, belowSubview: cover)
     if stage.goal == .king { boss.node.isHidden = false }
     if stage.goal == .berry { world.goalBerry.isHidden = false }
@@ -1684,11 +1713,7 @@ extension IslandView {
     page = number
     pageTime = 0
     let beat = tale.beats[number]
-    if let line = storyPanel.show(beat) {
-      fx.speak(line, after: StoryPanel.pause)
-    } else {
-      fx.endSpeech()
-    }
+    if hasRendered { readPage() }
     // Wherever the two stand, neither blocks the other's close-up.
     var throne = false, portrait = false
     if case .throne = beat.shot { throne = true }
@@ -1703,6 +1728,16 @@ extension IslandView {
       if let actor { cast.addChildNode(actor.node) }
     }
     act(beat.cue)
+  }
+
+  private func readPage() {
+    guard let tale else { return }
+    let beat = tale.beats[page]
+    let prepared = nextLine ?? Feedback.prepareSpeech(beat, muted: fx.quiet)
+    storyPanel.isHidden = false
+    storyPanel.show(beat, prepared: prepared, feedback: fx)
+    nextLine = page + 1 < tale.beats.count
+      ? Feedback.prepareSpeech(tale.beats[page + 1], muted: fx.quiet) : nil
   }
 
   private func turnPage() {
@@ -1725,6 +1760,9 @@ extension IslandView {
   private func endTale() {
     guard let told = tale else { return }
     Story.finish(told)
+    nextLine?.cancel()
+    nextLine = nil
+    storyPanel.stopReading()
     fx.endSpeech()
     tale = nil
     actor = nil
