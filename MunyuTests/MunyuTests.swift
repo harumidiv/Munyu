@@ -12,27 +12,6 @@ import AVFoundation
 import simd
 @testable import Munyu
 
-class MunyuTests: XCTestCase {
-
-    override func setUp() {
-        // Put setup code here. This method is called before the invocation of each test method in the class.
-    }
-
-    override func tearDown() {
-        // Put teardown code here. This method is called after the invocation of each test method in the class.
-    }
-    func testCollision(){
-        let model = GameModelImpl()
-        let position1 = ObjectPosition(x: 100, y: 100)
-        let position2 = ObjectPosition(x: 150, y: 150)
-        var range:Float = 80
-        XCTAssertTrue(model.isCollision(item1: position1, item2: position2, range: range))
-        
-        range = 50
-        XCTAssertFalse(model.isCollision(item1: position1, item2: position2, range: range))
-    }
-}
-
 final class JumpPlanTests: XCTestCase {
     func testReachablePlatformsAndNoSkipping() {
         for step in 0..<420 {

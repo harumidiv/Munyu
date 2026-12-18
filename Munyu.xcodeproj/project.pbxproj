@@ -7,32 +7,16 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		0D048FD3227897DD00852FFA /* Difficulty.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D048FD2227897DD00852FFA /* Difficulty.swift */; };
-		0D54E6AC227462B100AADEA2 /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 0D54E6AA227462B100AADEA2 /* Main.storyboard */; };
 		0D54E6AE227462B300AADEA2 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 0D54E6AD227462B300AADEA2 /* Assets.xcassets */; };
 		AE70E2220000000000000008 /* Models in Resources */ = {isa = PBXBuildFile; fileRef = AE70E1110000000000000008 /* Models */; };
 		0D54E6B1227462B300AADEA2 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 0D54E6AF227462B300AADEA2 /* LaunchScreen.storyboard */; };
 		0D54E6BC227462B300AADEA2 /* MunyuTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D54E6BB227462B300AADEA2 /* MunyuTests.swift */; };
 		0D54E6C7227462B300AADEA2 /* MunyuUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D54E6C6227462B300AADEA2 /* MunyuUITests.swift */; };
-		0D54E6D5227462E800AADEA2 /* TitleScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D54E6D4227462E800AADEA2 /* TitleScene.swift */; };
-		0DFD694A227553BB000DBD93 /* GameScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DFD6949227553BB000DBD93 /* GameScene.swift */; };
-		0DFD694C227553C9000DBD93 /* ResultScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DFD694B227553C9000DBD93 /* ResultScene.swift */; };
 		0DFD69502275559C000DBD93 /* monyu.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = 0DFD694E2275559C000DBD93 /* monyu.mp3 */; };
 		0DFD69512275559C000DBD93 /* kan.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = 0DFD694F2275559C000DBD93 /* kan.mp3 */; };
-		0DFD6954227555E5000DBD93 /* SKLabelNode+Addition.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DFD6953227555E5000DBD93 /* SKLabelNode+Addition.swift */; };
-		0DFD695622755A20000DBD93 /* SKSpriteNode+Addition.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DFD695522755A20000DBD93 /* SKSpriteNode+Addition.swift */; };
-		0DFD695B22757605000DBD93 /* GamePresenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DFD695A22757605000DBD93 /* GamePresenter.swift */; };
-		0DFD695D22757636000DBD93 /* GameModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DFD695C22757636000DBD93 /* GameModel.swift */; };
-		0DFD69642275932D000DBD93 /* ObjectPosition.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DFD69632275932D000DBD93 /* ObjectPosition.swift */; };
-		0DFD696622769236000DBD93 /* SKScene+Addition.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DFD696522769236000DBD93 /* SKScene+Addition.swift */; };
-		0DFD6968227694E8000DBD93 /* CGPoint+Addition.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DFD6967227694E8000DBD93 /* CGPoint+Addition.swift */; };
 		49C8DBE22E7A83870071CC9B /* MunyuApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49C8DBE12E7A83870071CC9B /* MunyuApp.swift */; };
 		49C8DBE42E7A83890071CC9B /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49C8DBE32E7A83890071CC9B /* ContentView.swift */; };
-		49C8DC512E7AEB6C0071CC9B /* GameCenterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49C8DC502E7AEB6C0071CC9B /* GameCenterView.swift */; };
 		49EF5314257B3AE4001396C8 /* GameKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 49EF5313257B3AE4001396C8 /* GameKit.framework */; };
-		A1C0DE01000000000000000B /* Caterpillar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0DE01000000000000000A /* Caterpillar.swift */; };
-		A1C0DE02000000000000000B /* GameConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0DE02000000000000000A /* GameConfig.swift */; };
-		A1C0DE03000000000000000B /* MunyuArt.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0DE03000000000000000A /* MunyuArt.swift */; };
 		A1C0DE04000000000000000B /* AdManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0DE04000000000000000A /* AdManager.swift */; };
 		A1C0DE10000000000000000B /* GoogleMobileAds in Frameworks */ = {isa = PBXBuildFile; productRef = A1C0DE10000000000000000C /* GoogleMobileAds */; };
 		AE70E2220000000000000000 /* Footing.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE70E1110000000000000000 /* Footing.swift */; };
@@ -67,9 +51,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
-		0D048FD2227897DD00852FFA /* Difficulty.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Difficulty.swift; sourceTree = "<group>"; };
 		0D54E6A3227462B100AADEA2 /* Munyu.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Munyu.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		0D54E6AB227462B100AADEA2 /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/Main.storyboard; sourceTree = "<group>"; };
 		0D54E6AD227462B300AADEA2 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		AE70E1110000000000000008 /* Models */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Models; sourceTree = "<group>"; };
 		0D54E6B0227462B300AADEA2 /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
@@ -80,26 +62,12 @@
 		0D54E6C2227462B300AADEA2 /* MunyuUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MunyuUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		0D54E6C6227462B300AADEA2 /* MunyuUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MunyuUITests.swift; sourceTree = "<group>"; };
 		0D54E6C8227462B300AADEA2 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-		0D54E6D4227462E800AADEA2 /* TitleScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TitleScene.swift; sourceTree = "<group>"; };
-		0DFD6949227553BB000DBD93 /* GameScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameScene.swift; sourceTree = "<group>"; };
-		0DFD694B227553C9000DBD93 /* ResultScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResultScene.swift; sourceTree = "<group>"; };
 		0DFD694E2275559C000DBD93 /* monyu.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; path = monyu.mp3; sourceTree = "<group>"; };
 		0DFD694F2275559C000DBD93 /* kan.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; path = kan.mp3; sourceTree = "<group>"; };
-		0DFD6953227555E5000DBD93 /* SKLabelNode+Addition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SKLabelNode+Addition.swift"; sourceTree = "<group>"; };
-		0DFD695522755A20000DBD93 /* SKSpriteNode+Addition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SKSpriteNode+Addition.swift"; sourceTree = "<group>"; };
-		0DFD695A22757605000DBD93 /* GamePresenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GamePresenter.swift; sourceTree = "<group>"; };
-		0DFD695C22757636000DBD93 /* GameModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameModel.swift; sourceTree = "<group>"; };
-		0DFD69632275932D000DBD93 /* ObjectPosition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ObjectPosition.swift; sourceTree = "<group>"; };
-		0DFD696522769236000DBD93 /* SKScene+Addition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SKScene+Addition.swift"; sourceTree = "<group>"; };
-		0DFD6967227694E8000DBD93 /* CGPoint+Addition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CGPoint+Addition.swift"; sourceTree = "<group>"; };
 		49C8DBE12E7A83870071CC9B /* MunyuApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MunyuApp.swift; sourceTree = "<group>"; };
 		49C8DBE32E7A83890071CC9B /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		49C8DC4F2E7AE99C0071CC9B /* Munyu.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Munyu.entitlements; sourceTree = "<group>"; };
-		49C8DC502E7AEB6C0071CC9B /* GameCenterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameCenterView.swift; sourceTree = "<group>"; };
 		49EF5313257B3AE4001396C8 /* GameKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = GameKit.framework; path = System/Library/Frameworks/GameKit.framework; sourceTree = SDKROOT; };
-		A1C0DE01000000000000000A /* Caterpillar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Caterpillar.swift; sourceTree = "<group>"; };
-		A1C0DE02000000000000000A /* GameConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameConfig.swift; sourceTree = "<group>"; };
-		A1C0DE03000000000000000A /* MunyuArt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MunyuArt.swift; sourceTree = "<group>"; };
 		A1C0DE04000000000000000A /* AdManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdManager.swift; sourceTree = "<group>"; };
 		AE70E1110000000000000000 /* Footing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Footing.swift; sourceTree = "<group>"; };
 		AE70E1110000000000000001 /* Adventure.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Adventure.swift; sourceTree = "<group>"; };
@@ -169,11 +137,9 @@
 				49C8DC4F2E7AE99C0071CC9B /* Munyu.entitlements */,
 				0DFD69602275786A000DBD93 /* Entity */,
 				0DFD694D22755551000DBD93 /* Sound */,
-				0DFD6952227555D2000DBD93 /* Extension */,
 				0D54E6D62275537E00AADEA2 /* Scene */,
 				0D54E6AD227462B300AADEA2 /* Assets.xcassets */,
 				AE70E1110000000000000008 /* Models */,
-				0D54E6AA227462B100AADEA2 /* Main.storyboard */,
 				0D54E6AF227462B300AADEA2 /* LaunchScreen.storyboard */,
 				0D54E6B2227462B300AADEA2 /* Info.plist */,
 			);
@@ -202,8 +168,6 @@
 			isa = PBXGroup;
 			children = (
 				0DFD6957227575D2000DBD93 /* Title */,
-				0DFD6958227575DE000DBD93 /* Game */,
-				0DFD6959227575E0000DBD93 /* Result */,
 			);
 			path = Scene;
 			sourceTree = "<group>";
@@ -217,22 +181,9 @@
 			path = Sound;
 			sourceTree = "<group>";
 		};
-		0DFD6952227555D2000DBD93 /* Extension */ = {
-			isa = PBXGroup;
-			children = (
-				0DFD6953227555E5000DBD93 /* SKLabelNode+Addition.swift */,
-				0DFD6967227694E8000DBD93 /* CGPoint+Addition.swift */,
-				0DFD695522755A20000DBD93 /* SKSpriteNode+Addition.swift */,
-				0DFD696522769236000DBD93 /* SKScene+Addition.swift */,
-			);
-			path = Extension;
-			sourceTree = "<group>";
-		};
 		0DFD6957227575D2000DBD93 /* Title */ = {
 			isa = PBXGroup;
 			children = (
-				49C8DC502E7AEB6C0071CC9B /* GameCenterView.swift */,
-				0D54E6D4227462E800AADEA2 /* TitleScene.swift */,
 				49C8DBE12E7A83870071CC9B /* MunyuApp.swift */,
 				49C8DBE32E7A83890071CC9B /* ContentView.swift */,
 				AE70E1110000000000000000 /* Footing.swift */,
@@ -251,33 +202,10 @@
 			path = Title;
 			sourceTree = "<group>";
 		};
-		0DFD6958227575DE000DBD93 /* Game */ = {
-			isa = PBXGroup;
-			children = (
-				0DFD6949227553BB000DBD93 /* GameScene.swift */,
-				0DFD695A22757605000DBD93 /* GamePresenter.swift */,
-				0DFD695C22757636000DBD93 /* GameModel.swift */,
-			);
-			path = Game;
-			sourceTree = "<group>";
-		};
-		0DFD6959227575E0000DBD93 /* Result */ = {
-			isa = PBXGroup;
-			children = (
-				0DFD694B227553C9000DBD93 /* ResultScene.swift */,
-			);
-			path = Result;
-			sourceTree = "<group>";
-		};
 		0DFD69602275786A000DBD93 /* Entity */ = {
 			isa = PBXGroup;
 			children = (
 				A1C0DE04000000000000000A /* AdManager.swift */,
-				A1C0DE01000000000000000A /* Caterpillar.swift */,
-				A1C0DE02000000000000000A /* GameConfig.swift */,
-				A1C0DE03000000000000000A /* MunyuArt.swift */,
-				0DFD69632275932D000DBD93 /* ObjectPosition.swift */,
-				0D048FD2227897DD00852FFA /* Difficulty.swift */,
 			);
 			path = Entity;
 			sourceTree = "<group>";
@@ -407,7 +335,6 @@
 				0D54E6B1227462B300AADEA2 /* LaunchScreen.storyboard in Resources */,
 				0D54E6AE227462B300AADEA2 /* Assets.xcassets in Resources */,
 				AE70E2220000000000000008 /* Models in Resources */,
-				0D54E6AC227462B100AADEA2 /* Main.storyboard in Resources */,
 				0DFD69502275559C000DBD93 /* monyu.mp3 in Resources */,
 				0DFD69512275559C000DBD93 /* kan.mp3 in Resources */,
 			);
@@ -434,8 +361,6 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				0DFD6954227555E5000DBD93 /* SKLabelNode+Addition.swift in Sources */,
-				0DFD69642275932D000DBD93 /* ObjectPosition.swift in Sources */,
 				49C8DBE42E7A83890071CC9B /* ContentView.swift in Sources */,
 				AE70E2220000000000000000 /* Footing.swift in Sources */,
 				AE70E2220000000000000005 /* SweetFoe.swift in Sources */,
@@ -449,21 +374,8 @@
 				AE70E2220000000000000001 /* Adventure.swift in Sources */,
 				AE70E2220000000000000003 /* IslandCast.swift in Sources */,
 				AE70E2220000000000000002 /* CandyIsland.swift in Sources */,
-				0D048FD3227897DD00852FFA /* Difficulty.swift in Sources */,
 				A1C0DE04000000000000000B /* AdManager.swift in Sources */,
-				A1C0DE01000000000000000B /* Caterpillar.swift in Sources */,
-				A1C0DE02000000000000000B /* GameConfig.swift in Sources */,
-				A1C0DE03000000000000000B /* MunyuArt.swift in Sources */,
-				0DFD6968227694E8000DBD93 /* CGPoint+Addition.swift in Sources */,
-				0DFD695D22757636000DBD93 /* GameModel.swift in Sources */,
-				0DFD694C227553C9000DBD93 /* ResultScene.swift in Sources */,
-				0D54E6D5227462E800AADEA2 /* TitleScene.swift in Sources */,
-				0DFD694A227553BB000DBD93 /* GameScene.swift in Sources */,
-				0DFD696622769236000DBD93 /* SKScene+Addition.swift in Sources */,
-				0DFD695622755A20000DBD93 /* SKSpriteNode+Addition.swift in Sources */,
-				49C8DC512E7AEB6C0071CC9B /* GameCenterView.swift in Sources */,
 				49C8DBE22E7A83870071CC9B /* MunyuApp.swift in Sources */,
-				0DFD695B22757605000DBD93 /* GamePresenter.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -499,14 +411,6 @@
 /* End PBXTargetDependency section */
 
 /* Begin PBXVariantGroup section */
-		0D54E6AA227462B100AADEA2 /* Main.storyboard */ = {
-			isa = PBXVariantGroup;
-			children = (
-				0D54E6AB227462B100AADEA2 /* Base */,
-			);
-			name = Main.storyboard;
-			sourceTree = "<group>";
-		};
 		0D54E6AF227462B300AADEA2 /* LaunchScreen.storyboard */ = {
 			isa = PBXVariantGroup;
 			children = (
