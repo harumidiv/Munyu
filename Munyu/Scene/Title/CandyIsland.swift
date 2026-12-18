@@ -40,7 +40,9 @@ final class CandyIsland {
   var soft = [Int: SCNNode]()
   var drops = [SCNNode]()
   var solids = [(center: GroundPoint, radius: Float, top: Float)]()
-  let goalBerry = SCNNode(), secretBerry = SCNNode()
+  let goalBerry = SCNNode(), secretBerry = SCNNode(), chiefBerry = SCNNode()
+  /// Opens on the finish once the course is cleared, and leads back to the castle.
+  let warp = SCNNode()
   private var wheel = SCNNode()
   private var lock = SCNNode()
   private let backdrop = SCNNode()
@@ -490,9 +492,22 @@ extension CandyIsland {
   }
 
   private func addBerry(_ node: SCNNode, over s: IslandSurface) {
+    addBerry(node, at: s.center.at(s.height + 1.25))
+  }
+
+  /// The chief's berry springs out where it fell, then waits to be picked up.
+  func dropBerry(_ node: SCNNode, at point: Point) {
+    node.removeAllActions()
+    for child in node.childNodes { child.removeFromParentNode() }
+    addBerry(node, at: point)
+    node.simdScale = .init(repeating: 0.01)
+    node.runAction(.scale(to: 1, duration: 0.35))
+  }
+
+  private func addBerry(_ node: SCNNode, at point: Point) {
     let berry = berryModel()
     node.addChildNode(berry)
-    node.simdPosition = s.center.at(s.height + 1.25)
+    node.simdPosition = point
     root.addChildNode(node)
     node.runAction(.repeatForever(.rotateBy(x: 0, y: 2 * .pi, z: 0, duration: 4.8)))
     let squeeze = SCNAction.customAction(duration: 1.6) { model, elapsed in
@@ -829,5 +844,120 @@ extension CandyIsland {
       }
       ball(parent, color, .init(p.x, -2, p.z), .init(4.4, 3.4 + 2 * cos(3 * Float(index)), 4.4))
     }
+  }
+}
+
+// MARK: Hearts and the way home
+
+extension CandyIsland {
+  /// A heart candy that an enemy leaves behind. Picking it up restores a heart.
+  func dropHeart(at point: Point) -> SCNNode {
+    let path = UIBezierPath()
+    path.move(to: CGPoint(x: 0, y: -0.3))
+    path.addCurve(
+      to: CGPoint(x: 0, y: 0.17), controlPoint1: CGPoint(x: -0.42, y: -0.02),
+      controlPoint2: CGPoint(x: -0.2, y: 0.36))
+    path.addCurve(
+      to: CGPoint(x: 0, y: -0.3), controlPoint1: CGPoint(x: 0.2, y: 0.36),
+      controlPoint2: CGPoint(x: 0.42, y: -0.02))
+    path.flatness = 0.01
+    let shape = SCNShape(path: path, extrusionDepth: 0.14)
+    shape.chamferRadius = 0.04
+    let candy = SCNMaterial()
+    candy.diffuse.contents = tint(0xff4f7a)
+    candy.emission.contents = tint(0x5a0a22)
+    candy.specular.contents = UIColor.white
+    candy.shininess = 0.7
+    shape.materials = [candy]
+    let heart = SCNNode()
+    let model = SCNNode(geometry: shape)
+    model.simdScale = .init(repeating: 1.5)
+    heart.addChildNode(model)
+    heart.simdPosition = point
+    root.addChildNode(heart)
+    // Hop out of the enemy, then bob and spin in place.
+    let rise = SCNAction.moveBy(x: 0, y: 0.9, z: 0, duration: 0.22)
+    rise.timingMode = .easeOut
+    let settle = SCNAction.moveBy(x: 0, y: -0.5, z: 0, duration: 0.3)
+    settle.timingMode = .easeIn
+    let bob = SCNAction.moveBy(x: 0, y: 0.16, z: 0, duration: 0.7)
+    bob.timingMode = .easeInEaseOut
+    heart.runAction(
+      .sequence([rise, settle, .repeatForever(.sequence([bob, bob.reversed()]))]))
+    heart.runAction(.repeatForever(.rotateBy(x: 0, y: 2 * .pi, z: 0, duration: 2.2)))
+    return heart
+  }
+
+  /// A swirling hole on the finish. Its texture turns and its rim pulses.
+  func openWarp(at point: GroundPoint, height: Float) {
+    guard warp.parent == nil else { return }
+    let size = CGSize(width: 256, height: 256)
+    let swirl = UIGraphicsImageRenderer(size: size).image { context in
+      let c = context.cgContext
+      let colours = [tint(0xffffff).cgColor, tint(0xb58cff).cgColor, tint(0x3a1f8c).cgColor] as CFArray
+      if let glow = CGGradient(colorsSpace: nil, colors: colours, locations: [0, 0.35, 1]) {
+        c.drawRadialGradient(
+          glow, startCenter: CGPoint(x: 128, y: 128), startRadius: 0,
+          endCenter: CGPoint(x: 128, y: 128), endRadius: 128, options: [])
+      }
+      // Spiral arms in light lilac and mint.
+      for arm in 0..<4 {
+        let arc = UIBezierPath()
+        for step in 0...60 {
+          let t = CGFloat(step) / 60
+          let a = CGFloat(arm) * .pi / 2 + t * 3.2 * .pi
+          let r = 6 + t * 118
+          let p = CGPoint(x: 128 + r * cos(a), y: 128 + r * sin(a))
+          if step == 0 { arc.move(to: p) } else { arc.addLine(to: p) }
+        }
+        arc.lineWidth = 12
+        arc.lineCapStyle = .round
+        (arm % 2 == 0 ? tint(0xe9d8ff) : tint(0x8ff5dc)).withAlphaComponent(0.85).setStroke()
+        arc.stroke()
+      }
+    }
+    let disc = SCNCylinder(radius: 1.25, height: 0.02)
+    let face = SCNMaterial()
+    face.diffuse.contents = swirl
+    face.emission.contents = swirl
+    face.lightingModel = .constant
+    let edge = SCNMaterial()
+    edge.diffuse.contents = UIColor.clear
+    disc.materials = [edge, face, edge]
+    let hole = SCNNode(geometry: disc)
+    hole.castsShadow = false
+    hole.runAction(.repeatForever(.rotateBy(x: 0, y: -2 * .pi, z: 0, duration: 1.6)))
+    warp.addChildNode(hole)
+    let rim = SCNNode(geometry: SCNTorus(ringRadius: 1.3, pipeRadius: 0.09))
+    rim.geometry?.firstMaterial?.diffuse.contents = tint(0xffe27a)
+    rim.geometry?.firstMaterial?.emission.contents = tint(0xc98a00)
+    rim.castsShadow = false
+    let swell = SCNAction.customAction(duration: 1.2) { node, elapsed in
+      let s = 1 + 0.06 * sin(Float(elapsed) / 1.2 * 2 * .pi)
+      node.simdScale = .init(s, 1, s)
+    }
+    rim.runAction(.repeatForever(swell))
+    warp.addChildNode(rim)
+    // Sparkles rise out of the hole.
+    for i in 0..<10 {
+      let spark = SCNNode(geometry: SCNSphere(radius: 0.06))
+      spark.geometry?.firstMaterial?.lightingModel = .constant
+      spark.geometry?.firstMaterial?.diffuse.contents = tint(i % 2 == 0 ? 0xfff3a8 : 0xd6c2ff)
+      spark.castsShadow = false
+      let a = Float(i) * 2.39996, r = 0.3 + Float(i % 4) * 0.22
+      let rise = SCNAction.customAction(duration: 1.6) { node, elapsed in
+        let t = Float(elapsed) / 1.6
+        node.simdPosition = .init(r * cos(a + t * 3), 0.1 + 2.2 * t, r * sin(a + t * 3))
+        node.opacity = CGFloat(1 - t)
+      }
+      spark.runAction(.sequence([.wait(duration: Double(i) * 0.16), .repeatForever(rise)]))
+      warp.addChildNode(spark)
+    }
+    warp.simdPosition = point.at(height + 0.03)
+    warp.simdScale = .init(repeating: 0.01)
+    root.addChildNode(warp)
+    let open = SCNAction.scale(to: 1, duration: 0.6)
+    open.timingMode = .easeOut
+    warp.runAction(open)
   }
 }

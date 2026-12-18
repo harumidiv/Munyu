@@ -101,6 +101,8 @@ struct Stage {
   /// Cake reaches down to the sea, unless the islands float.
   var floating = false
   var fury: Float = 1
+  /// The strong one that guards a berry of its own.
+  var chief: Chief?
 
   var objective: String {
     switch id {
@@ -128,14 +130,25 @@ struct Stage {
   }
 }
 
-/// Three berries in every course. They outlive a game over and a replay.
+/// A big resident that takes several stomps and drops a berry when beaten.
+struct Chief {
+  let name: String
+  let kind: SweetFoe.Kind
+  let surface: Int
+  let center: GroundPoint
+  let roam: Float
+  /// Multiplies the model's own colours, so each course's chief looks local.
+  let colour: Int
+}
+
+/// Four berries in every course. They outlive a game over and a replay.
 enum BerryBook {
   // Keep the original save key and bit positions so previously earned rewards carry over.
-  enum Berry: Int, CaseIterable { case goal = 0, foes = 1, secret = 2 }
+  enum Berry: Int, CaseIterable { case goal = 0, foes = 1, secret = 2, chief = 3 }
   private static func key(_ id: Stage.ID) -> String { "stars.\(id.rawValue)" }
 
   static func mask(_ id: Stage.ID, in store: UserDefaults = SaveFile.current.store) -> Int {
-    store.integer(forKey: key(id)) & 0b111
+    store.integer(forKey: key(id)) & 0b1111
   }
   static func has(_ berry: Berry, _ id: Stage.ID, in store: UserDefaults = SaveFile.current.store) -> Bool {
     mask(id, in: store) & (1 << berry.rawValue) != 0
@@ -284,6 +297,12 @@ private struct Land {
     let p = GroundPoint(x, z)
     foes.append(.init(surface: top(p), center: p, kind: .iron(path)))
   }
+  func chief(
+    _ name: String, _ kind: SweetFoe.Kind, _ x: Float, _ z: Float, roam: Float, colour: Int
+  ) -> Chief {
+    let p = GroundPoint(x, z)
+    return Chief(name: name, kind: kind, surface: top(p), center: p, roam: roam, colour: colour)
+  }
   mutating func ghost(over stone: Int) {
     foes.append(
       .init(surface: stone, center: surfaces[stone].center, kind: .sweet(.ghost, roam: 1.8)))
@@ -364,8 +383,10 @@ extension Stage {
     land.tree(0xba94ef, [(33, -38), (22.5, -37), (28, -27.5), (34.5, -32), (25, -40)])
     land.tree(0x83d9f1, [(-33, -45.5), (-34.5, -38.5), (-55.5, -11), (59, -19.5), (53, -19.5)])
     land.tree(0x66c9a4, [(-15, -30), (17, -33), (-17.5, -50), (-9.5, -53), (11.8, -52.2), (1.5, -22)])
+    // The chief waits at the foot of the mountain, on the way to the windmill.
+    let chief = land.chief("もちもち親分", .mochi, -13, -29.5, roam: 3.4, colour: 0xffffff)
     _ = (meadow, west, foot, cove)
-    return Stage(
+    var course = Stage(
       id: .island, name: "しずくの島", intro: "カチコチ王が風車を止めた！ 金のしずくを5つ集めよう",
       spawn: .init(0, 21.5), surfaces: land.surfaces, drops: [first, windy, prize, far, tower],
       foes: land.foes, trees: land.trees, goal: .king, summit: summit, secret: secret,
@@ -375,6 +396,8 @@ extension Stage {
         [.init(31, -11), .init(30, -17)], [.init(40, -8), .init(43, -10.5)],
         [.init(-38, -7), .init(-44, -8)],
       ])
+    course.chief = chief
+    return course
   }()
 }
 
@@ -412,6 +435,10 @@ extension Stage {
     land.stones(bank, pools[3], [blue, .foam])
     land.pad(-31.7, -11, 7.3, .foam)
     let secret = land.pad(-36, -13, 9.2, .macaron(0xffd24f), 1.5)
+    // A ledge beside the second pool where the chief keeps watch.
+    let ledge = land.cake(22, 0, 6.5, 6.5)
+    land.stones(pools[1], ledge, [blue, .foam])
+    let chief = land.chief("ぷるぷるゼリー大将", .jelly, 22, 0, roam: 2.2, colour: 0xffffff)
     land.foe(.mochi, 3, 25, 2.1)
     land.foe(.mochi, -8, 10, 1.1)
     land.foe(.konpeito, 6, -2, 0.85)
@@ -423,7 +450,7 @@ extension Stage {
     land.iron(-6, -56, .init(3.4, 0))
     land.tree(0x77eefa, [(-6, 26), (-15, 11), (1, 1), (20, -20), (-4, -33), (-21, -44)])
     land.tree(0xff99d6, [(6, 29), (-25, -15), (-11, -62), (-1, -62)])
-    return Stage(
+    var course = Stage(
       id: .jelly, name: "ぷるぷる滝のぼり", intro: "ピンクの輪に着地！ ゼリーで長押しすると大ジャンプ",
       price: 1,
       theme: Theme(
@@ -433,6 +460,8 @@ extension Stage {
       foes: land.foes, trees: land.trees, goal: .berry, summit: finish, secret: secret,
       paths: [[.init(0, 28), .init(-4, 19)]],
       lessons: [lagoon: "滝の裏に寄り道。白い泡の先に何か光ってる！"])
+    course.chief = chief
+    return course
   }()
 }
 
@@ -460,10 +489,14 @@ extension Stage {
     let shelf = land.cake(-22, -15.2, 5.2, 7.5)
     land.pad(-29.8, -15.2, 8.8, .foam)
     let secret = land.pad(-34, -17.2, 10.4, .macaron(0xffd24f), 1.5)
+    // A snowfield off the first turn, a little below the course.
+    let field = land.cake(24, 20, 5.8, 10.4)
+    land.stones(4, field, [.foam])
+    let chief = land.chief("ゆきだるま親分", .snowman, 24, 20, roam: 2.8, colour: 0xffffff)
     land.foe(.mochi, -22, -15, 2)
     land.foe(.konpeito, -12.6, -79.6, 0.8)
     land.tree(0x9defff, [(-4, 42), (4, 42), (-23, -19), (-7, -83), (-11.9, -83)])
-    return Stage(
+    var course = Stage(
       id: .ice, name: "しゃりしゃり氷の大回転", intro: "山頂から一気に滑ろう！ 旗の間を5か所通過しよう",
       price: 2,
       theme: Theme(
@@ -473,6 +506,8 @@ extension Stage {
       spawn: .init(0, 43), surfaces: land.surfaces, drops: gates,
       foes: land.foes, trees: land.trees, goal: .berry, summit: finish, secret: secret,
       paths: [line], lessons: [shelf: "コースの外に隠しルート！ 泡に乗ってみよう"], grip: 4.6)
+    course.chief = chief
+    return course
   }()
 }
 
@@ -534,10 +569,11 @@ extension Stage {
     land.ghost(over: c[1])
     land.foe(.mochi, -5.8, -51.8, 1)
 
+    let chief = land.chief("こげこんぺい親分", .konpeito, -4, -1, roam: 1.6, colour: 0xc98a6a)
     land.tree(0xffb248, [(-9, 28), (-42, -2), (40, 0), (-36, -33), (35, -32), (14, -4)])
     land.tree(0xff849d, [(9, 29), (-34, 1), (28, -11), (-23, -43), (23, -44), (-14, -6)])
     land.tree(0xffd08a, [(10.5, 17), (-30, -13), (6, -60.5), (-6, -60.5), (12, -24.5)])
-    return Stage(
+    var course = Stage(
       id: .chocolate, name: "とろとろチョコ火山", intro: "5つの封印を踏み割ろう！ チョコの海に落ちるとダメージ",
       price: 4,
       theme: Theme(
@@ -557,6 +593,8 @@ extension Stage {
         [.init(0, 28), .init(0, 10.5)], [.init(0, 2), .init(4, -2)],
         [.init(-12, -11), .init(-16, -10)], [.init(13, -10.5), .init(16, -10)],
       ], scalding: true)
+    course.chief = chief
+    return course
   }()
 }
 
@@ -595,11 +633,15 @@ extension Stage {
     land.stones(shortcut, moons[2], [plum])
     land.pad(33, -9, 9, blue)
     let secret = land.pad(39, -9, 11.5, .macaron(0xffd24f), 1.5)
+    // A lone moon to the west, where the chief floats among the stars.
+    let lone = land.cake(-34, -9, 6, 7)
+    land.stones(moons[4], lone, [blue, .foam])
+    let chief = land.chief("わたあめおばけ大将", .ghost, -34, -9, roam: 2.6, colour: 0xd9c8ff)
     land.iron(0, 4, .init(4.4, 0))
     land.foe(.mochi, -4, -2, 2)
     land.foe(.konpeito, 4, -2, 1.4)
     land.tree(0x8fe0ff, [(-4.8, 26), (4.8, 26), (0, -7)])
-    return Stage(
+    var course = Stage(
       id: .night, name: "星めぐりの天空城", intro: "ふわっと飛んで、月のしずくを5つ集めよう",
       price: 7,
       theme: Theme(
@@ -611,6 +653,8 @@ extension Stage {
       foes: land.foes, trees: land.trees, goal: .king, summit: court, secret: secret,
       gravity: 15, lessons: [planet: "紫の足場は小さく周回するよ。左右の月の奥に天空城があるよ"],
       floating: true, fury: 1.2)
+    course.chief = chief
+    return course
   }()
 }
 

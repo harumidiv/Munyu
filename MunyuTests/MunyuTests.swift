@@ -84,6 +84,91 @@ final class SweetFoeTests: XCTestCase {
         }
     }
 
+    func testEveryCourseHasAChiefOnOpenGround() throws {
+        for stage in Stage.courses {
+            let spec = try XCTUnwrap(stage.chief, stage.name)
+            let world = CandyIsland(stage)
+            let floor = world.surfaces[spec.surface]
+            XCTAssertNil(floor.candy, stage.name)
+            XCTAssertNotEqual(spec.surface, stage.summit, stage.name)
+            let top = stage.surfaces.filter { $0.contains(spec.center) }.map(\.height).max()
+            XCTAssertEqual(floor.height, top, stage.name)
+            let chief = SweetFoe(
+                spec.kind, home: spec.center, roam: spec.roam, height: floor.height, phase: 0,
+                chief: true, colour: spec.colour)
+            XCTAssertTrue(chief.chief)
+            XCTAssertGreaterThanOrEqual(chief.fullHealth, 3)
+            var bad = Set<String>()
+            for frame in 0..<2700 {
+                let a = Float(frame) * 0.004
+                let bait = spec.center + GroundPoint(sin(a), cos(a)) * 4
+                chief.patrol(Float(frame) * step, player: bait.at(floor.height), dt: step)
+                // The whole body, not only its centre, stays on its cake.
+                if !floor.contains(chief.position, margin: -chief.reach) { bad.insert("edge") }
+                for s in world.surfaces where s.height > floor.height && s.contains(chief.position, margin: chief.reach) {
+                    bad.insert("cliff \(s.center)")
+                }
+                for solid in world.solids where simd_distance(solid.center, chief.position) < solid.radius + chief.reach {
+                    bad.insert("tree \(solid.center)")
+                }
+            }
+            XCTAssertEqual(bad, [], stage.name)
+        }
+    }
+
+    func testChiefTakesSeveralStomps() {
+        let chief = SweetFoe(.mochi, home: .zero, roam: 2, height: 0, phase: 0, chief: true)
+        let normal = SweetFoe(.mochi, home: .zero, roam: 2, height: 0, phase: 0)
+        XCTAssertGreaterThan(chief.reach, normal.reach)
+        XCTAssertGreaterThan(chief.top, normal.top)
+        var hits = 0
+        while !chief.defeated && hits < 10 {
+            chief.strike(from: .init(0.1, 0))
+            hits += 1
+            for _ in 0..<120 { chief.patrol(0, player: .init(9, 0, 9), dt: step) }
+        }
+        XCTAssertEqual(hits, 4)
+    }
+
+    func testJellyChiefShakesItsLedgeOnLanding() {
+        let jelly = SweetFoe(.jelly, home: .zero, roam: 2, height: 0, phase: 0, chief: true)
+        var waves = 0
+        for frame in 0..<Int(6 / step) {
+            jelly.patrol(Float(frame) * step, player: .init(1, 0, 1), dt: step)
+            if let radius = jelly.takeImpact() {
+                waves += 1
+                XCTAssertGreaterThan(radius, jelly.reach)
+                XCTAssertEqual(jelly.base, 0, "The wave starts on the ground")
+            }
+        }
+        XCTAssertGreaterThanOrEqual(waves, 2)
+        XCTAssertNil(jelly.takeImpact(), "Each landing is reported once")
+    }
+
+    func testSnowmanChargesThenSpinsDizzy() {
+        let snowman = SweetFoe(.snowman, home: .zero, roam: 3, height: 0, phase: 0, chief: true)
+        let player = SIMD3<Float>(0, 0, 2.5)
+        var farthest: Float = 0
+        for frame in 0..<Int(5 / step) {
+            snowman.patrol(Float(frame) * step, player: player, dt: step)
+            farthest = max(farthest, snowman.position.y)
+            XCTAssertLessThanOrEqual(simd_length(snowman.position), 3.001)
+        }
+        XCTAssertGreaterThan(farthest, 2, "It slides at the rider")
+    }
+
+    func testGhostChiefSinksWithinReach() {
+        let ghost = SweetFoe(.ghost, home: .zero, roam: 2, height: 0, phase: 0, chief: true)
+        var lowest: Float = .infinity, highest: Float = 0
+        for frame in 0..<Int(6 / step) {
+            ghost.patrol(Float(frame) * step, player: .init(5, 0, 5), dt: step)
+            lowest = min(lowest, ghost.top)
+            highest = max(highest, ghost.top)
+        }
+        XCTAssertLessThan(lowest, 2.2, "Low enough to stomp from a jump")
+        XCTAssertGreaterThan(highest, 4, "Out of reach the rest of the time")
+    }
+
     func testMochiShrinksThenDisappears() {
         let foe = SweetFoe(.mochi, home: .zero, roam: 1, height: 0, phase: 0)
         let reach = foe.reach
@@ -254,7 +339,7 @@ final class StageTests: XCTestCase {
             SaveFile.current = previous
             store.removePersistentDomain(forName: domain)
         }
-        XCTAssertEqual(BerryBook.limit, 15)
+        XCTAssertEqual(BerryBook.limit, 20)
         for stage in Stage.courses {
             let world = CandyIsland(stage)
             let secret = try XCTUnwrap(stage.secret, stage.name)
@@ -285,7 +370,7 @@ final class StageTests: XCTestCase {
         XCTAssertFalse(BerryBook.award(.foes, .ice, in: store))
         XCTAssertTrue(BerryBook.award(.goal, .island, in: store))
         XCTAssertEqual(BerryBook.total(in: store), 2)
-        XCTAssertEqual(BerryBook.row(.ice, in: store), "○🍓○")
+        XCTAssertEqual(BerryBook.row(.ice, in: store), "○🍓○○")
         store.removePersistentDomain(forName: "StageTests")
     }
 
@@ -293,7 +378,7 @@ final class StageTests: XCTestCase {
         let store = UserDefaults(suiteName: "StageTests")!
         store.removePersistentDomain(forName: "StageTests")
         store.set(0b101, forKey: "stars.night")
-        XCTAssertEqual(BerryBook.row(.night, in: store), "🍓○🍓")
+        XCTAssertEqual(BerryBook.row(.night, in: store), "🍓○🍓○")
         XCTAssertEqual(BerryBook.total(in: store), 2)
         store.set(3, forKey: "islandDew")
         store.set(3, forKey: "islandKing")
