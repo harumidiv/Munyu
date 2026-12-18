@@ -1316,6 +1316,7 @@ final class IslandView: SCNView, SCNSceneRendererDelegate {
     floorID = key
     aftershocks[key] = nil
     y = s.height
+    let impact = -velocityY / 14
     velocityY = 0
     lastSurface = key
     lastSafeTime = time
@@ -1325,7 +1326,7 @@ final class IslandView: SCNView, SCNSceneRendererDelegate {
     flip = nil
     if let lesson = stage.lessons[key] { say(lesson, seconds: 5) }
     guard let candy = s.candy else {
-      fx.play(0, 0)
+      fx.land(.ground, strength: impact)
       return
     }
     if candy == .wax && broken.insert(key).inserted {
@@ -1333,7 +1334,7 @@ final class IslandView: SCNView, SCNSceneRendererDelegate {
       spray(.init(1, 0.86, 0.57), at: s.center.at(y + 0.04), shards: true)
       fx.crack()
     } else {
-      fx.play(candy.sound, 0)
+      fx.land(Feedback.Landing(candy), strength: impact)
       if candy == .foam { spray(.init(0.68, 0.94, 1), at: s.center.at(y), shards: false) }
     }
     if stage.id == .chocolate || stage.id == .jelly,
@@ -1495,7 +1496,7 @@ final class IslandView: SCNView, SCNSceneRendererDelegate {
     if y < -1.43 {
       if stage.scalding {
         lives -= 1
-        fx.play(2, 2)
+        fx.hurt()
         updateCombat()
         if lives == 0 {
           finish(.gameOver)
@@ -2264,7 +2265,7 @@ extension IslandView {
     lives -= 1
     updateCombat()
     if lives == 0 { finish(.gameOver) }
-    fx.play(2, 2)
+    fx.hurt()
     if complete { return }
     hearts.transform = CGAffineTransform(scaleX: 1.18, y: 1.18)
     UIView.animate(withDuration: 0.32) { self.hearts.transform = .identity }
@@ -2294,11 +2295,12 @@ struct JumpChain {
     count > 0 && pressed - landed < Self.window && now - pressed < Self.tap
   }
 
-  /// Returns which jump of the chain this is, from 1 to 3.
+  /// Returns which jump of the chain this is, from 1 to 3. Every well timed jump
+  /// after the second is another somersault, for as long as the timing holds.
   mutating func jump(pressed: Double, released: Double, landed: Double, running: Bool) -> Int {
-    let next = running && continues(pressed: pressed, at: released, landed: landed) ? count + 1 : 1
-    count = next % 3
-    return next
+    let timed = running && continues(pressed: pressed, at: released, landed: landed)
+    count = timed ? min(count + 1, 3) : 1
+    return count
   }
 }
 

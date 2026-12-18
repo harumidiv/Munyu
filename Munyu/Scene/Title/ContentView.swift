@@ -3,7 +3,6 @@ import CoreHaptics
 import SceneKit
 import SwiftUI
 
-private let textures = ["スクイーズ", "ゼリー", "スライム"]
 private let worlds = ["パステル", "おかし", "ゼリー", "あわのおふろ", "スライム", "雲と虹", "宇宙"]
 
 struct JumpPlan {
@@ -20,7 +19,7 @@ struct JumpPlan {
     let near: [Float] = [2.82, 3.56, 3.14, 2.7, 3.28, 3.74]
     return step.isMultiple(of: 2) ? far[n % far.count] : near[n % near.count]
   }
-  var radius: Float { max(0.61, 0.91 - Float(step) * 0.006) }
+  var radius: Float { max(0.4, 0.66 - Float(step) * 0.005) }
   func hits(_ distance: Float) -> Bool { abs(distance - gap) <= radius }
   func offset(_ k: Int) -> Float {
     (min(0, k)..<max(0, k)).reduce(Float(0)) {
@@ -86,7 +85,6 @@ private struct StairGame: View {
   @AppStorage("stairs") private var count = 0
   @AppStorage("bestStairs") private var best = 0
   @AppStorage("quiet") private var quiet = false
-  @AppStorage("textureChoice") private var choice = -1
   var body: some View {
     ZStack {
       LinearGradient(
@@ -96,7 +94,7 @@ private struct StairGame: View {
             Color(red: 0.56, green: 0.83, blue: 1), Color(red: 0.98, green: 0.89, blue: 1),
             Color(red: 1, green: 0.81, blue: 0.78),
           ], startPoint: .top, endPoint: .bottom)
-      StairView(count: $count, choice: choice, quiet: quiet)
+      StairView(count: $count, quiet: quiet)
     }
     .ignoresSafeArea()
     .onChange(of: count, initial: true) { _, value in best = max(best, value) }
@@ -131,20 +129,6 @@ private struct StairGame: View {
           }
           Spacer()
           if !wide && count < 3 { instruction }
-          HStack(spacing: 0) {
-            ForEach(-1..<3, id: \.self) { i in
-              Button {
-                choice = i
-              } label: {
-                Text(i < 0 ? "おまかせ" : textures[i]).font(.system(size: 13, weight: .bold))
-                  .minimumScaleFactor(0.7).lineLimit(1)
-                  .frame(maxWidth: .infinity, minHeight: 44)
-                  .background(choice == i ? Color.white : Color.clear, in: Capsule())
-              }
-            }
-          }.padding(5).background(.white.opacity(0.8), in: Capsule())
-            .frame(maxWidth: wide ? min(390, geo.size.width * 0.49) : 430)
-            .frame(maxWidth: .infinity, alignment: wide ? .trailing : .center)
         }.foregroundStyle(Color(red: 0.24, green: 0.22, blue: 0.43)).padding(14)
       }
     }
@@ -159,7 +143,6 @@ private struct StairGame: View {
 
 private struct StairView: UIViewRepresentable {
   @Binding var count: Int
-  let choice: Int
   let quiet: Bool
   func makeUIView(context: Context) -> Staircase {
     let v = Staircase(frame: .zero, options: nil)
@@ -168,7 +151,6 @@ private struct StairView: UIViewRepresentable {
     return v
   }
   func updateUIView(_ v: Staircase, context: Context) {
-    v.choice = choice
     v.fx.quiet = quiet
   }
 }
@@ -187,6 +169,10 @@ final class Feedback: @unchecked Sendable {
   private var player: CHHapticPatternPlayer?
   private var audio: AVAudioPlayer?
   private var stepAudio: AVAudioPlayer?
+  /// Landings have their own voice, so they never cut off a pickup or a cry.
+  private var landAudio: AVAudioPlayer?
+  private var landPlayer: CHHapticPatternPlayer?
+  private var landings = [Landing: AVAudioPlayer]()
   private var clips = [Int: AVAudioPlayer]()
   /// Speech is not cut short by the other sounds.
   private var speech: AVAudioPlayer?
@@ -206,14 +192,178 @@ final class Feedback: @unchecked Sendable {
     }
   }
 
+  // MARK: Landings
+
+  /// What the rider lands on, each with a sound and a touch of its own.
+  enum Landing: Int, CaseIterable {
+    case ground, macaron, pudding, foam, jelly, slime
+
+    init(_ footing: Footing?) {
+      switch footing {
+      case .macaron?: self = .macaron
+      case .pudding?: self = .pudding
+      case .foam?: self = .foam
+      case .jelly?: self = .jelly
+      case .slime?: self = .slime
+      // Wax cracks with its own sound; once broken it is firm like a macaron.
+      case .wax?: self = .macaron
+      case nil: self = .ground
+      }
+    }
+  }
+
+  /// Plays the landing on the given footing; `strength` from 0 to 1 follows the fall.
+  func land(_ kind: Landing, strength: Float = 1) {
+    let audible = !quiet
+    let strength = min(1, max(0.3, strength))
+    queue.async {
+      if audible, let clip = self.landing(kind) {
+        self.landAudio?.stop()
+        self.landAudio = clip
+        clip.currentTime = 0
+        clip.volume = 0.45 + 0.45 * strength
+        clip.play()
+      }
+      guard let engine = self.engine, let pattern = try? Self.landingPattern(kind, strength: strength)
+      else { return }
+      do {
+        try engine.start()
+        try self.landPlayer?.stop(atTime: 0)
+        self.landPlayer = try engine.makePlayer(with: pattern)
+        try self.landPlayer?.start(atTime: 0)
+      } catch { self.landPlayer = nil }
+    }
+  }
+
+  private func landing(_ kind: Landing) -> AVAudioPlayer? {
+    if let cached = landings[kind] { return cached }
+    let player = try? AVAudioPlayer(data: Self.wav(Self.landingSamples(kind)))
+    player?.prepareToPlay()
+    landings[kind] = player
+    return player
+  }
+
+  static func landingPattern(_ kind: Landing, strength: Float) throws -> CHHapticPattern {
+    // (time, intensity, sharpness) of each tap.
+    let taps: [(Double, Float, Float)]
+    switch kind {
+    case .ground: taps = [(0, 0.7, 0.5)]
+    case .macaron: taps = [(0, 0.55, 0.15), (0.05, 0.3, 0.1)]
+    case .pudding: taps = [(0, 0.6, 0.25), (0.07, 0.42, 0.2), (0.14, 0.28, 0.2), (0.21, 0.16, 0.2)]
+    case .foam: taps = (0..<6).map { (Double($0) * 0.035, 0.42 - Float($0) * 0.055, 0.85) }
+    case .jelly: taps = [(0, 0.65, 0.3), (0.12, 0.45, 0.45)]
+    case .slime: taps = [(0, 0.5, 0.05), (0.04, 0.4, 0.05), (0.09, 0.25, 0.05)]
+    }
+    return try CHHapticPattern(
+      events: taps.map { time, intensity, sharpness in
+        CHHapticEvent(
+          eventType: .hapticTransient,
+          parameters: [
+            .init(parameterID: .hapticIntensity, value: intensity * (0.5 + 0.5 * strength)),
+            .init(parameterID: .hapticSharpness, value: sharpness),
+          ], relativeTime: time)
+      }, parameters: [])
+  }
+
+  /// Phone speakers barely play below 300 Hz, so every landing lives mostly above it.
+  static func landingSamples(_ kind: Landing) -> [Float] {
+    let rate: Float = 24000
+    let duration: Float = [0.13, 0.17, 0.34, 0.32, 0.3, 0.26][kind.rawValue]
+    let n = Int(duration * rate)
+    var seed: UInt32 = 0x9E37_79B9 &+ UInt32(kind.rawValue)
+    func noise() -> Float {
+      seed = seed &* 1_664_525 &+ 1_013_904_223
+      return Float(seed >> 8) / Float(1 << 23) - 1
+    }
+    var out = [Float](repeating: 0, count: n)
+    var phase: Float = 0, low: Float = 0, last: Float = 0
+    // Bubbles for the foam: start time and pitch.
+    let bubbles: [(Float, Float)] = (0..<9).map { i -> (Float, Float) in
+      let k = Float(i)
+      let start: Float = 0.01 + k * 0.028 + 0.012 * sin(k * 2.3)
+      let pitch: Float = 1500 + 260 * Float((i * 7) % 6)
+      return (start, pitch)
+    }
+    for i in 0..<n {
+      let t = Float(i) / rate
+      let attack = min(1, t / 0.004)
+      var v: Float
+      switch kind {
+      case .ground:
+        // A soft "tosu": a short body and a dusty click.
+        phase += 2 * .pi * (430 - 900 * t) / rate
+        low += 0.25 * (noise() - low)
+        v = 0.7 * sin(phase) * exp(-t * 38) + 0.5 * low * exp(-t * 70)
+      case .macaron:
+        // A squeezy "funi": a gliding squeak over a muffled puff.
+        phase += 2 * .pi * (760 - 1900 * t) / rate
+        low += 0.12 * (noise() - low)
+        v = (0.75 * sin(phase) + 0.25 * sin(2 * phase)) * exp(-t * 20) + 0.6 * low * exp(-t * 45)
+      case .pudding:
+        // A wobbling "purun" that keeps quivering after the touch.
+        let wobble = sin(2 * .pi * 13 * t)
+        phase += 2 * .pi * 540 * (1 + 0.16 * wobble * exp(-t * 5)) / rate
+        v = (sin(phase) + 0.3 * sin(2 * phase)) * exp(-t * 8.5) * (0.72 + 0.28 * wobble)
+      case .foam:
+        // A fizzy "shuwa": bright hiss and popping bubbles.
+        let white = noise()
+        let hiss = white - last
+        last = white
+        v = 0.32 * hiss * exp(-t * 9) * min(1, t / 0.02)
+        for (start, pitch) in bubbles where t >= start && t < start + 0.04 {
+          let a = t - start
+          v += 0.45 * sin(2 * .pi * pitch * (1 + 3 * a) * a) * exp(-a * 110)
+        }
+      case .jelly:
+        // A springy "poyon" that bounces up in pitch.
+        let rise = min(1, t / 0.11)
+        phase += 2 * .pi * (380 + 420 * rise * rise * (3 - 2 * rise) + 30 * sin(2 * .pi * 9 * t)) / rate
+        v = (sin(phase) + 0.35 * sin(2 * phase) + 0.12 * sin(3 * phase)) * exp(-t * 7.5)
+      case .slime:
+        // A wet "nucha": a sinking gurgle with a sticky smack.
+        phase += 2 * .pi * (950 * exp(-t * 6) + 260) / rate
+        low += 0.3 * (noise() - low)
+        let gurgle = 0.6 + 0.4 * sin(2 * .pi * 38 * t)
+        v = 0.8 * sin(phase) * gurgle * exp(-t * 11) + 0.55 * low * exp(-t * 60)
+      }
+      out[i] = v * attack
+    }
+    let peak = out.map(abs).max() ?? 1
+    return out.map { $0 / max(peak, 0.0001) * 0.85 }
+  }
+
+  /// 16-bit mono WAV data at 24 kHz.
+  static func wav(_ samples: [Float]) -> Data {
+    var data = Data()
+    func word(_ x: Int, _ bytes: Int = 4) {
+      for i in 0..<bytes { data.append(UInt8(truncatingIfNeeded: x >> (8 * i))) }
+    }
+    data.append(contentsOf: "RIFF".utf8)
+    word(36 + samples.count * 2)
+    data.append(contentsOf: "WAVEfmt ".utf8)
+    [16, 65537, 24000, 48000, 1_048_578].forEach { word($0) }
+    data.append(contentsOf: "data".utf8)
+    word(samples.count * 2)
+    for sample in samples { word(Int(max(-1, min(1, sample)) * 32000), 2) }
+    return data
+  }
+
   // Yield between clips so the first action can jump ahead of the rest of the bank.
   private func warm(_ material: Int, _ phase: Int) {
-    guard phase <= Cue.stomp.rawValue else { return }
+    guard phase <= Cue.stomp.rawValue else { return warmLandings(0) }
     queue.async {
       _ = self.clip(material, phase)
       let varies = phase < 4 || phase == Cue.footstep.rawValue
       if varies && material < 2 { self.warm(material + 1, phase) }
       else { self.warm(0, phase + 1) }
+    }
+  }
+
+  private func warmLandings(_ next: Int) {
+    guard let kind = Landing(rawValue: next) else { return }
+    queue.async {
+      _ = self.landing(kind)
+      self.warmLandings(next + 1)
     }
   }
 
@@ -243,6 +393,45 @@ final class Feedback: @unchecked Sendable {
   func stomp() { play(2, 3, cue: .stomp) }
   func crack() { play(0, 2, cue: .shell) }
   func clang() { play(1, 2, cue: .metal) }
+
+  /// Taking damage: the hurt sound with a hard knock and a short, fading rumble,
+  /// stronger than any gesture so a hit is felt even with the sound off.
+  func hurt() {
+    let audible = !quiet
+    queue.async {
+      self.halt()
+      if audible { self.sound(self.clip(2, 2), pan: -0.14) }
+      guard let pattern = try? Self.hurtPattern() else { return }
+      self.vibrate(pattern)
+    }
+  }
+
+  static func hurtPattern() throws -> CHHapticPattern {
+    func event(
+      _ type: CHHapticEvent.EventType, _ intensity: Float, _ sharpness: Float, at time: Double,
+      for duration: Double = 0
+    ) -> CHHapticEvent {
+      CHHapticEvent(
+        eventType: type,
+        parameters: [
+          .init(parameterID: .hapticIntensity, value: intensity),
+          .init(parameterID: .hapticSharpness, value: sharpness),
+        ], relativeTime: time, duration: duration)
+    }
+    let rumble = 0.42
+    let fade = CHHapticParameterCurve(
+      parameterID: .hapticIntensityControl,
+      controlPoints: [
+        .init(relativeTime: 0, value: 1), .init(relativeTime: 0.12, value: 0.75),
+        .init(relativeTime: rumble, value: 0),
+      ], relativeTime: 0.02)
+    return try CHHapticPattern(
+      events: [
+        event(.hapticTransient, 1, 0.75, at: 0),
+        event(.hapticContinuous, 1, 0.2, at: 0.02, for: rumble),
+        event(.hapticTransient, 0.75, 0.45, at: 0.17),
+      ], parameterCurves: [fade])
+  }
 
   // A separate voice keeps the quiet taps from interrupting pickups and boss cues.
   func footstep(_ material: Int, strength: Float, pan: Float) {
@@ -393,13 +582,8 @@ final class Feedback: @unchecked Sendable {
 
   private func perform(_ m: Int, _ phase: Int, cue: Cue?, audible: Bool) {
     halt()
-    if audible {
-      audio = clip(cue == nil ? m : 0, cue?.rawValue ?? phase)
-      audio?.currentTime = 0
-      audio?.pan = phase == 3 ? 0.23 : -0.14
-      audio?.play()
-    }
-    guard let engine else { return }
+    if audible { sound(clip(cue == nil ? m : 0, cue?.rawValue ?? phase), pan: phase == 3 ? 0.23 : -0.14) }
+    guard engine != nil else { return }
     let events = (0..<[1, 12, 4, 3][phase]).map { i -> CHHapticEvent in
       let strength = [0.36, 0.12 + Double(i) * 0.05, 0.8, 0.85 - Double(i) * 0.28][phase]
       let delay = [0.0, 0.056, 0.024, 0.085][phase]
@@ -410,9 +594,22 @@ final class Feedback: @unchecked Sendable {
           .init(parameterID: .hapticSharpness, value: [0.16, 0.55, 0.29][m]),
         ], relativeTime: Double(i) * delay)
     }
+    guard let pattern = try? CHHapticPattern(events: events, parameters: []) else { return }
+    vibrate(pattern)
+  }
+
+  private func sound(_ clip: AVAudioPlayer?, pan: Float) {
+    audio = clip
+    audio?.currentTime = 0
+    audio?.pan = pan
+    audio?.play()
+  }
+
+  private func vibrate(_ pattern: CHHapticPattern) {
+    guard let engine else { return }
     do {
       try engine.start()
-      player = try engine.makePlayer(with: CHHapticPattern(events: events, parameters: []))
+      player = try engine.makePlayer(with: pattern)
       try player?.start(atTime: 0)
     } catch { player = nil }
   }
@@ -428,8 +625,7 @@ private final class Staircase: SCNView {
   private let models = FootingLibrary()
   let fx = Feedback.shared
   var arrived: ((Int) -> Void)?
-  var choice = -1 { didSet { if choice != oldValue && start == nil && jump == nil { rebuild() } } }
-  private let cameraNode = SCNNode(), pet = SCNNode(), trail = SCNNode()
+  private let cameraNode = SCNNode(), pet = SCNNode()
   private let rider = PogoRider()
   private var plan: JumpPlan { JumpPlan(step: index) }
   private var travel: Float = 0, landingOffset: Float = 0
@@ -534,9 +730,6 @@ private final class Staircase: SCNView {
     }
     root.addChildNode(prop)
     root.addChildNode(pet)
-    root.addChildNode(trail)
-    ball(trail, 0x69eac8, SCNVector3Zero, SCNVector3(0.09, 1, 0.09))
-    trail.isHidden = true
     pet.addChildNode(rider.node)
     rider.node.simdScale = .init(repeating: 0.78)
     pet.eulerAngles.y = 0.38
@@ -615,8 +808,6 @@ private final class Staircase: SCNView {
   }
 
   private func kind(_ i: Int) -> Int {
-    // A stored choice from elsewhere must still name one of the three materials.
-    if choice >= 0 { return min(choice, 2) }
     if platform(i) == .pudding { return 1 }
     if platform(i) == .foam || platform(i) == .wax { return 0 }
     return [i % 3, 0, 1, 1, 2, i % 3, i % 3][i / 30 % 7]
@@ -764,6 +955,9 @@ private final class Staircase: SCNView {
     drawFrame()
   }
 
+  /// Jumps at least this long are made with a somersault.
+  static let flipDistance: Float = 4.0
+
   @objc private func drawFrame() {
     let now = CACurrentMediaTime()
     let special = (index + 1) % 10 == 0 && !missed
@@ -776,7 +970,6 @@ private final class Staircase: SCNView {
         message.isHidden = false
         pet.position = SCNVector3(0, 0.68 - 5 * fall - 15 * fall * fall, -travel)
         pet.eulerAngles.x = -fall * 5
-        trail.isHidden = true
         if fall < 0.86 { return }
         index = 0
         missed = false
@@ -791,7 +984,9 @@ private final class Staircase: SCNView {
       rebuild()
       arrived?(index)
       burst()
-      if platform(index) == .wax { fx.crack() } else { fx.play(material, 0) }
+      if platform(index) == .wax { fx.crack() } else {
+        fx.land(Feedback.Landing(style(index)), strength: 0.55 + travel * 0.1)
+      }
     }
     let t = Float((now - (jump ?? now)) / duration)
     let delayed = special && [0, 2, 3, 5].contains(surprise)
@@ -816,7 +1011,9 @@ private final class Staircase: SCNView {
       press = 0.48 * exp(-age * [5, 4, 7][material]) * cos(age * [0, 25, 9][material])
     }
     let squash = jump == nil ? press : depth * max(0, 1 - t * 8)
-    let rise: Float = special ? [1.65, 0.44, 1.3, 0, 0.18, 2.5][surprise] : 0.62 + travel * 0.15
+    let flips = !special && jump != nil && travel >= Self.flipDistance
+    let rise: Float =
+      special ? [1.65, 0.44, 1.3, 0, 0.18, 2.5][surprise] : 0.62 + travel * 0.15 + (flips ? 0.35 : 0)
     let flight = travel * p
     let cameraTravel = (missed ? travel : plan.gap) * p
     let height: Float = 0.68 * p + arc * rise - squash * 0.62
@@ -829,7 +1026,16 @@ private final class Staircase: SCNView {
       stretch * (1 + 0.024 * sin(Float(now.truncatingRemainder(dividingBy: 100)) * 3)),
       1 / sqrt(stretch))
     pet.position = SCNVector3(0, height, -flight + landingOffset * exp(-age * 15))
-    pet.eulerAngles.x = 0
+    pet.eulerAngles = SCNVector3(0, 0.38, 0)
+    if flips {
+      // One forward somersault around the belly, finished just before touchdown.
+      let s = min(1, u / 0.85)
+      let angle = -2 * Float.pi * s * s * (3 - 2 * s)
+      let turn = simd_quatf(angle: angle, axis: .init(1, 0, 0))
+      pet.simdOrientation = turn * pet.simdOrientation
+      let belly = SIMD3<Float>(0, 0.55, 0)
+      pet.simdPosition += belly - turn.act(belly)
+    }
     prop.isHidden = true
     if special && jump != nil {
       animateSurprise(t, progress: p)
@@ -837,16 +1043,6 @@ private final class Staircase: SCNView {
     }
     if let step = steps[0] {
       models.deform(step, pressure: press, shadow: 1 - p)
-    }
-    trail.isHidden = special || material != 2 || t <= 0 || t > 0.71
-    if !trail.isHidden {
-      let dy = height + press * 0.62
-      let dz = -flight
-      trail.position = SCNVector3(0, height - dy / 2, dz / 2)
-      trail.eulerAngles.x = atan2(dz, dy)
-      trail.scale = SCNVector3(1 - t, sqrt(dy * dy + dz * dz) / 2, 1 - t)
-      trail.childNodes.first?.geometry?.firstMaterial?.diffuse.contents =
-        tint(palettes[index / 30 % 7][index % palettes[index / 30 % 7].count])
     }
     let d = max(1, Float(bounds.height / max(bounds.width, 1)) / 2.17)
     let target = SCNVector3(0, 1.05 + 0.68 * p, -0.65 - cameraTravel)

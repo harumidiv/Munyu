@@ -474,7 +474,12 @@ final class JumpTrickTests: XCTestCase {
         XCTAssertEqual(chain.jump(pressed: 0, released: 0.1, landed: -5, running: true), 1)
         XCTAssertEqual(chain.jump(pressed: 1.1, released: 1.2, landed: 1, running: true), 2)
         XCTAssertEqual(chain.jump(pressed: 2.1, released: 2.2, landed: 2, running: true), 3)
-        XCTAssertEqual(chain.jump(pressed: 3.1, released: 3.2, landed: 3, running: true), 1)
+        // Somersaults keep coming while the timing holds…
+        XCTAssertEqual(chain.jump(pressed: 3.1, released: 3.2, landed: 3, running: true), 3)
+        XCTAssertEqual(chain.jump(pressed: 4.1, released: 4.2, landed: 4, running: true), 3)
+        // …and one late press starts the run over.
+        XCTAssertEqual(chain.jump(pressed: 5.6, released: 5.7, landed: 5, running: true), 1)
+        XCTAssertEqual(chain.jump(pressed: 6.1, released: 6.2, landed: 6, running: true), 2)
     }
 
     func testChainBreaks() {
@@ -851,5 +856,66 @@ final class FeedbackTests: XCTestCase {
     feedback.quiet = true
     feedback.clang()
     XCTAssertNil(playing())
+  }
+
+  func testEveryFootingLandsWithItsOwnSound() throws {
+    var seen = Set<[Int]>()
+    for kind in Feedback.Landing.allCases {
+      let samples = Feedback.landingSamples(kind)
+      XCTAssertLessThanOrEqual(samples.map(abs).max() ?? 2, 1, "\(kind) clips")
+      XCTAssertGreaterThan(samples.count, 2400, "\(kind) is too short to hear")
+      XCTAssertTrue(seen.insert(samples.prefix(600).map { Int($0 * 1000) }).inserted, "\(kind)")
+      XCTAssertNotNil(try? AVAudioPlayer(data: Feedback.wav(samples)))
+      _ = try Feedback.landingPattern(kind, strength: 0.3)
+    }
+    XCTAssertEqual(Feedback.Landing(nil), .ground)
+    XCTAssertEqual(Feedback.Landing(.jelly(0)), .jelly)
+    XCTAssertEqual(Feedback.Landing(.slime(0)), .slime)
+  }
+
+  func testLandingDoesNotCutOffOtherSounds() {
+    let feedback = Feedback()
+    feedback.clang()
+    feedback.land(.pudding)
+    // Wait for the landing, which follows the clang on the same queue.
+    let deadline = Date() + 1
+    while Date() < deadline {
+      RunLoop.main.run(until: Date() + 0.01)
+      let land = Mirror(reflecting: feedback).children.first { $0.label == "landAudio" }?.value
+      if (land as? AVAudioPlayer)?.isPlaying == true { break }
+    }
+    let voices = Dictionary(
+      uniqueKeysWithValues: Mirror(reflecting: feedback).children.compactMap { child in
+        child.label.map { ($0, child.value) }
+      })
+    XCTAssertEqual((voices["audio"] as? AVAudioPlayer)?.isPlaying, true)
+    XCTAssertEqual((voices["landAudio"] as? AVAudioPlayer)?.isPlaying, true)
+  }
+
+  func testDamageShakesHarderThanAnyGesture() throws {
+    let pattern = try Feedback.hurtPattern()
+    // Long enough to feel as a rumble, short enough not to blur into the next hit.
+    XCTAssertGreaterThan(pattern.duration, 0.3)
+    XCTAssertLessThan(pattern.duration, 0.6)
+  }
+
+  func testDamagePlaysItsSoundUnlessMuted() {
+    let feedback = Feedback()
+    // Starting the haptic engine can hold the first sound back for a moment,
+    // so look often until it starts, while the 0.17 s sound is still going.
+    func starts() -> Bool {
+      let deadline = Date() + 1
+      while Date() < deadline {
+        RunLoop.main.run(until: Date() + 0.01)
+        let audio = Mirror(reflecting: feedback).children.first { $0.label == "audio" }?.value
+        if (audio as? AVAudioPlayer)?.isPlaying == true { return true }
+      }
+      return false
+    }
+    feedback.hurt()
+    XCTAssertTrue(starts())
+    feedback.quiet = true
+    feedback.hurt()
+    XCTAssertFalse(starts())
   }
 }

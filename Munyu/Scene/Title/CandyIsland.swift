@@ -557,6 +557,7 @@ extension CandyIsland {
       let back = SCNAction.scale(to: 1, duration: 0.7)
       back.timingMode = .easeInEaseOut
       jelly.runAction(.repeatForever(.sequence([swell, back])))
+      jelly.addChildNode(Self.mist(around: jelly, colour: target.theme.sky))
     }
     let plaque = SCNPlane(width: 3.1, height: 0.93)
     plaque.firstMaterial?.lightingModel = .constant
@@ -572,6 +573,73 @@ extension CandyIsland {
     frame.simdEulerAngles.y = portal.angle
     root.addChildNode(frame)
   }
+
+  /// A haze that wells up around the rim of an open painting and drifts away,
+  /// tinted with the sky of the course behind it.
+  private static func mist(around sheet: SCNNode, colour: Int) -> SCNNode {
+    let (low, high) = sheet.boundingBox
+    let size = simd_float3(high) - simd_float3(low)
+    // The sheet stands upright, facing +Z; its rim is the larger of width and height.
+    let radius = CGFloat(max(size.x, size.y)) * 0.5
+    // Born just outside the frame, so the map inside stays readable.
+    let ring = SCNTorus(ringRadius: radius * 1.22, pipeRadius: radius * 0.07)
+    let haze = SCNParticleSystem()
+    haze.emitterShape = ring
+    haze.birthLocation = .volume
+    haze.birthRate = 75
+    haze.particleLifeSpan = 1.7
+    haze.particleLifeSpanVariation = 0.4
+    haze.particleImage = puff
+    // Paler than the course's sky, so it stands out against the sea and the sky here.
+    haze.particleColor = tint(colour).mixed(with: .white, by: 0.45)
+    haze.particleColorVariation = SCNVector4(0.05, 0.15, 0.2, 0)
+    haze.particleSize = radius * 0.34
+    haze.particleSizeVariation = radius * 0.1
+    haze.particleVelocity = 0.16
+    haze.particleVelocityVariation = 0.1
+    haze.spreadingAngle = 180
+    haze.acceleration = SCNVector3(0, 0.32, 0)
+    haze.particleAngleVariation = 180
+    haze.particleAngularVelocity = 40
+    haze.particleAngularVelocityVariation = 60
+    haze.blendMode = .alpha
+    haze.isLightingEnabled = false
+    haze.isAffectedByGravity = false
+    // Swell as it rises, and fade in and out instead of popping.
+    let grow = SCNParticlePropertyController(
+      animation: Self.keyframes([0.6, 1.3, 1.9], at: [0, 0.5, 1]))
+    let fade = SCNParticlePropertyController(
+      animation: Self.keyframes([0, 0.7, 0.5, 0], at: [0, 0.2, 0.6, 1]))
+    haze.propertyControllers = [.size: grow, .opacity: fade]
+    let node = SCNNode()
+    // A torus lies flat; stand it up in the plane of the sheet.
+    node.simdEulerAngles.x = .pi / 2
+    node.simdPosition = (simd_float3(high) + simd_float3(low)) / 2
+    node.addParticleSystem(haze)
+    node.castsShadow = false
+    return node
+  }
+
+  private static func keyframes(_ values: [Double], at times: [Double]) -> CAKeyframeAnimation {
+    let animation = CAKeyframeAnimation()
+    animation.values = values
+    animation.keyTimes = times.map { NSNumber(value: $0) }
+    return animation
+  }
+
+  /// A soft, round puff, transparent at the edge.
+  private static let puff: UIImage = {
+    let size = CGSize(width: 64, height: 64)
+    return UIGraphicsImageRenderer(size: size).image { context in
+      let colours = [UIColor.white.cgColor, UIColor.white.withAlphaComponent(0.45).cgColor,
+                     UIColor.white.withAlphaComponent(0).cgColor] as CFArray
+      guard let glow = CGGradient(colorsSpace: nil, colors: colours, locations: [0, 0.45, 1])
+      else { return }
+      context.cgContext.drawRadialGradient(
+        glow, startCenter: CGPoint(x: 32, y: 32), startRadius: 0,
+        endCenter: CGPoint(x: 32, y: 32), endRadius: 32, options: [])
+    }
+  }()
 
   private static func plaque(_ title: String, _ detail: String, open: Bool) -> UIImage {
     let size = CGSize(width: 400, height: 120)
@@ -989,5 +1057,17 @@ extension CandyIsland {
     let open = SCNAction.scale(to: 1, duration: 0.6)
     open.timingMode = .easeOut
     warp.runAction(open)
+  }
+}
+
+private extension UIColor {
+  func mixed(with other: UIColor, by amount: CGFloat) -> UIColor {
+    var (r1, g1, b1, a1): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
+    var (r2, g2, b2, a2): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
+    getRed(&r1, green: &g1, blue: &b1, alpha: &a1)
+    other.getRed(&r2, green: &g2, blue: &b2, alpha: &a2)
+    return UIColor(
+      red: r1 + (r2 - r1) * amount, green: g1 + (g2 - g1) * amount,
+      blue: b1 + (b2 - b1) * amount, alpha: a1 + (a2 - a1) * amount)
   }
 }
