@@ -14,8 +14,7 @@ final class MunyuUITests: XCTestCase {
         }
         openStairs()
         let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))
-        XCTAssertTrue(app.buttons["おまかせ"].waitForExistence(timeout: 10))
-        app.buttons["おまかせ"].tap()
+        XCTAssertTrue(app.buttons["冒険"].waitForExistence(timeout: 10))
         if !app.staticTexts["0 段"].exists {
             center.tap()
             XCTAssertTrue(app.staticTexts["0 段"].waitForExistence(timeout: 6))

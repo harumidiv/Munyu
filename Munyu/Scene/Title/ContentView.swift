@@ -3,7 +3,6 @@ import CoreHaptics
 import SceneKit
 import SwiftUI
 
-private let textures = ["スクイーズ", "ゼリー", "スライム"]
 private let worlds = ["パステル", "おかし", "ゼリー", "あわのおふろ", "スライム", "雲と虹", "宇宙"]
 
 struct JumpPlan {
@@ -20,7 +19,7 @@ struct JumpPlan {
     let near: [Float] = [2.82, 3.56, 3.14, 2.7, 3.28, 3.74]
     return step.isMultiple(of: 2) ? far[n % far.count] : near[n % near.count]
   }
-  var radius: Float { max(0.61, 0.91 - Float(step) * 0.006) }
+  var radius: Float { max(0.4, 0.66 - Float(step) * 0.005) }
   func hits(_ distance: Float) -> Bool { abs(distance - gap) <= radius }
   func offset(_ k: Int) -> Float {
     (min(0, k)..<max(0, k)).reduce(Float(0)) {
@@ -86,7 +85,6 @@ private struct StairGame: View {
   @AppStorage("stairs") private var count = 0
   @AppStorage("bestStairs") private var best = 0
   @AppStorage("quiet") private var quiet = false
-  @AppStorage("textureChoice") private var choice = -1
   var body: some View {
     ZStack {
       LinearGradient(
@@ -96,7 +94,7 @@ private struct StairGame: View {
             Color(red: 0.56, green: 0.83, blue: 1), Color(red: 0.98, green: 0.89, blue: 1),
             Color(red: 1, green: 0.81, blue: 0.78),
           ], startPoint: .top, endPoint: .bottom)
-      StairView(count: $count, choice: choice, quiet: quiet)
+      StairView(count: $count, quiet: quiet)
     }
     .ignoresSafeArea()
     .onChange(of: count, initial: true) { _, value in best = max(best, value) }
@@ -131,20 +129,6 @@ private struct StairGame: View {
           }
           Spacer()
           if !wide && count < 3 { instruction }
-          HStack(spacing: 0) {
-            ForEach(-1..<3, id: \.self) { i in
-              Button {
-                choice = i
-              } label: {
-                Text(i < 0 ? "おまかせ" : textures[i]).font(.system(size: 13, weight: .bold))
-                  .minimumScaleFactor(0.7).lineLimit(1)
-                  .frame(maxWidth: .infinity, minHeight: 44)
-                  .background(choice == i ? Color.white : Color.clear, in: Capsule())
-              }
-            }
-          }.padding(5).background(.white.opacity(0.8), in: Capsule())
-            .frame(maxWidth: wide ? min(390, geo.size.width * 0.49) : 430)
-            .frame(maxWidth: .infinity, alignment: wide ? .trailing : .center)
         }.foregroundStyle(Color(red: 0.24, green: 0.22, blue: 0.43)).padding(14)
       }
     }
@@ -159,7 +143,6 @@ private struct StairGame: View {
 
 private struct StairView: UIViewRepresentable {
   @Binding var count: Int
-  let choice: Int
   let quiet: Bool
   func makeUIView(context: Context) -> Staircase {
     let v = Staircase(frame: .zero, options: nil)
@@ -168,7 +151,6 @@ private struct StairView: UIViewRepresentable {
     return v
   }
   func updateUIView(_ v: Staircase, context: Context) {
-    v.choice = choice
     v.fx.quiet = quiet
   }
 }
@@ -475,7 +457,6 @@ private final class Staircase: SCNView {
   private let models = FootingLibrary()
   let fx = Feedback.shared
   var arrived: ((Int) -> Void)?
-  var choice = -1 { didSet { if choice != oldValue && start == nil && jump == nil { rebuild() } } }
   private let cameraNode = SCNNode(), pet = SCNNode(), trail = SCNNode()
   private let rider = PogoRider()
   private var plan: JumpPlan { JumpPlan(step: index) }
@@ -662,8 +643,6 @@ private final class Staircase: SCNView {
   }
 
   private func kind(_ i: Int) -> Int {
-    // A stored choice from elsewhere must still name one of the three materials.
-    if choice >= 0 { return min(choice, 2) }
     if platform(i) == .pudding { return 1 }
     if platform(i) == .foam || platform(i) == .wax { return 0 }
     return [i % 3, 0, 1, 1, 2, i % 3, i % 3][i / 30 % 7]
