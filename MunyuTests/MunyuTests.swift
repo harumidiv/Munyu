@@ -7,30 +7,10 @@
 //
 
 import XCTest
+import SceneKit
 import AVFoundation
 import simd
 @testable import Munyu
-
-class MunyuTests: XCTestCase {
-
-    override func setUp() {
-        // Put setup code here. This method is called before the invocation of each test method in the class.
-    }
-
-    override func tearDown() {
-        // Put teardown code here. This method is called after the invocation of each test method in the class.
-    }
-    func testCollision(){
-        let model = GameModelImpl()
-        let position1 = ObjectPosition(x: 100, y: 100)
-        let position2 = ObjectPosition(x: 150, y: 150)
-        var range:Float = 80
-        XCTAssertTrue(model.isCollision(item1: position1, item2: position2, range: range))
-        
-        range = 50
-        XCTAssertFalse(model.isCollision(item1: position1, item2: position2, range: range))
-    }
-}
 
 final class JumpPlanTests: XCTestCase {
     func testReachablePlatformsAndNoSkipping() {
@@ -82,6 +62,189 @@ final class SweetFoeTests: XCTestCase {
                 XCTAssertEqual(bad, [], name)
             }
         }
+    }
+
+    func testEveryCourseHasAChiefOnOpenGround() throws {
+        for stage in Stage.courses {
+            let spec = try XCTUnwrap(stage.chief, stage.name)
+            let world = CandyIsland(stage)
+            let floor = world.surfaces[spec.surface]
+            XCTAssertNil(floor.candy, stage.name)
+            XCTAssertNotEqual(spec.surface, stage.summit, stage.name)
+            let top = stage.surfaces.filter { $0.contains(spec.center) }.map(\.height).max()
+            XCTAssertEqual(floor.height, top, stage.name)
+            let chief = spec.spawn(on: floor)
+            XCTAssertTrue(chief.chief)
+            XCTAssertGreaterThanOrEqual(chief.fullHealth, 3)
+            var bad = Set<String>()
+            for frame in 0..<2700 {
+                let a = Float(frame) * 0.004
+                let bait = spec.center + GroundPoint(sin(a), cos(a)) * 4
+                chief.patrol(Float(frame) * step, player: bait.at(floor.height), dt: step)
+                // The whole body, not only its centre, stays on its cake.
+                if !floor.contains(chief.position, margin: -chief.reach) { bad.insert("edge") }
+                for s in world.surfaces where s.height > floor.height && s.contains(chief.position, margin: chief.reach) {
+                    bad.insert("cliff \(s.center)")
+                }
+                for solid in world.solids where simd_distance(solid.center, chief.position) < solid.radius + chief.reach {
+                    bad.insert("tree \(solid.center)")
+                }
+            }
+            XCTAssertEqual(bad, [], stage.name)
+        }
+    }
+
+    func testEachCourseHasItsOwnCast() throws {
+        let pairs: [(Stage, SweetFoe.Kind, SweetFoe.Kind)] = [
+            (.island, .honeyBee, .sprout), (.jelly, .sodaCrab, .sodaFish),
+            (.ice, .walrus, .penguin), (.chocolate, .lavaDrake, .emberPudding),
+            (.night, .moonOwl, .comet)
+        ]
+        XCTAssertEqual(pairs.count, Stage.courses.count)
+        for (stage, leader, local) in pairs {
+            let spec = try XCTUnwrap(stage.chief)
+            XCTAssertEqual(spec.kind, leader)
+            XCTAssertTrue(Story.arrival(stage.id)?.beats.last?.text.contains(spec.name) == true)
+            for course in Stage.courses {
+                let kinds = course.foes.compactMap { spot -> SweetFoe.Kind? in
+                    guard case .sweet(let kind, _) = spot.kind else { return nil }
+                    return kind
+                }
+                XCTAssertFalse(kinds.contains { $0.chief })
+                let count = kinds.filter { $0 == local }.count
+                if course.id == stage.id {
+                    XCTAssertGreaterThanOrEqual(count, 3, stage.name)
+                } else {
+                    XCTAssertEqual(count, 0, course.name)
+                }
+            }
+        }
+    }
+
+    func testEveryChiefCanBeStompedAndRestored() throws {
+        for stage in Stage.courses {
+            let spec = try XCTUnwrap(stage.chief)
+            let floor = stage.surfaces[spec.surface]
+            let foe = spec.spawn(on: floor)
+            // A fully charged jump from plain ground, with clearance for the player's feet.
+            let peak = floor.height + 10.6 * 10.6 / (2 * stage.gravity) - 0.1
+            for remaining in (0..<foe.fullHealth).reversed() {
+                var window = 0
+                for _ in 0..<720 {
+                    foe.patrol(0, player: spec.center.at(floor.height), dt: step)
+                    window = !foe.spiky && foe.top < peak && foe.cooldown == 0 ? window + 1 : 0
+                    if window >= 36 { break }
+                }
+                XCTAssertGreaterThanOrEqual(window, 36, stage.name)
+                foe.strike(from: foe.position)
+                foe.strike(from: foe.position)
+                XCTAssertEqual(foe.health, remaining, stage.name)
+                foe.reset(remaining: remaining)
+                XCTAssertEqual(foe.health, remaining)
+                XCTAssertNil(foe.takeImpact())
+            }
+            XCTAssertTrue(foe.defeated)
+            foe.reset(remaining: .max)
+            XCTAssertEqual(foe.health, foe.fullHealth)
+        }
+    }
+
+    func testBeeLocksItsTargetBeforeDiving() {
+        let bee = SweetFoe(.honeyBee, home: .zero, roam: 3, height: 0, phase: 0)
+        for _ in 0..<90 { bee.patrol(0, player: .init(2, 0, 0), dt: step) }
+        XCTAssertGreaterThan(bee.base, 2)
+        for _ in 0..<108 { bee.patrol(0, player: .init(-2, 0, 0), dt: step) }
+        XCTAssertEqual(bee.position.x, 2, accuracy: 0.01)
+        XCTAssertLessThan(bee.base, 0.3)
+    }
+
+    func testFireTracksTheStompWindow() throws {
+        for kind in [SweetFoe.Kind.lavaDrake, .emberPudding] {
+            let foe = SweetFoe(kind, home: .zero, roam: 1, height: 0, phase: 0)
+            let flame = try XCTUnwrap(foe.node.childNode(withName: "Flame", recursively: true))
+            XCTAssertTrue(foe.spiky)
+            var safe = 0
+            for _ in 0..<396 {
+                foe.patrol(0, player: .zero, dt: step)
+                XCTAssertEqual(flame.isHidden, !foe.spiky)
+                if !foe.spiky { safe += 1 }
+            }
+            XCTAssertGreaterThan(safe, 135)
+            XCTAssertTrue(foe.spiky)
+        }
+    }
+
+    func testChiefTakesSeveralStomps() {
+        let chief = SweetFoe(.honeyBee, home: .zero, roam: 2, height: 0, phase: 0)
+        let normal = SweetFoe(.mochi, home: .zero, roam: 2, height: 0, phase: 0)
+        XCTAssertGreaterThan(chief.reach, normal.reach)
+        XCTAssertGreaterThan(chief.top, normal.top)
+        var hits = 0
+        while !chief.defeated && hits < 10 {
+            chief.strike(from: .init(0.1, 0))
+            hits += 1
+            for _ in 0..<120 { chief.patrol(0, player: .init(9, 0, 9), dt: step) }
+        }
+        XCTAssertEqual(hits, 4)
+    }
+
+    func testCrabChiefShakesItsLedgeOnLanding() {
+        let crab = SweetFoe(.sodaCrab, home: .zero, roam: 2, height: 0, phase: 0)
+        var waves = 0
+        for frame in 0..<Int(6 / step) {
+            crab.patrol(Float(frame) * step, player: .init(1, 0, 1), dt: step)
+            if let radius = crab.takeImpact() {
+                waves += 1
+                XCTAssertGreaterThan(radius, crab.reach)
+                XCTAssertEqual(crab.base, 0, "The wave starts on the ground")
+            }
+        }
+        XCTAssertGreaterThanOrEqual(waves, 2)
+        XCTAssertNil(crab.takeImpact(), "Each landing is reported once")
+    }
+
+    func testWalrusChargesThenSpinsDizzy() {
+        let walrus = SweetFoe(.walrus, home: .zero, roam: 3, height: 0, phase: 0)
+        let player = SIMD3<Float>(0, 0, 2.5)
+        var farthest: Float = 0
+        for frame in 0..<Int(5 / step) {
+            walrus.patrol(Float(frame) * step, player: player, dt: step)
+            farthest = max(farthest, walrus.position.y)
+            XCTAssertLessThanOrEqual(simd_length(walrus.position), 3.001)
+        }
+        XCTAssertGreaterThan(farthest, 2, "It slides at the rider")
+    }
+
+    func testWalrusWaddlesHomeWhenTheRiderLeaves() {
+        let walrus = SweetFoe(.walrus, home: .zero, roam: 3, height: 0, phase: 0)
+        // Lure it to the rim, then walk far away.
+        for frame in 0..<Int(4 / step) {
+            walrus.patrol(Float(frame) * step, player: .init(0, 0, 2.5), dt: step)
+        }
+        let away = SIMD3<Float>(40, 0, 40)
+        for frame in 0..<Int(6 / step) {
+            walrus.patrol(Float(frame) * step, player: away, dt: step)
+        }
+        // Once home it stays there instead of charging from rim to rim.
+        for frame in 0..<Int(4 / step) {
+            walrus.patrol(Float(frame) * step, player: away, dt: step)
+            XCTAssertLessThan(simd_length(walrus.position), 0.35)
+        }
+    }
+
+    func testMoonOwlSinksWithinReach() {
+        let owl = SweetFoe(.moonOwl, home: .zero, roam: 2, height: 0, phase: 0)
+        var lowest: Float = .infinity, highest: Float = 0
+        var crossedCenter = false
+        for frame in 0..<Int(6 / step) {
+            owl.patrol(Float(frame) * step, player: .init(5, 0, 5), dt: step)
+            lowest = min(lowest, owl.top)
+            highest = max(highest, owl.top)
+            if owl.base < 0.25 && simd_length(owl.position) < 0.1 { crossedCenter = true }
+        }
+        XCTAssertTrue(crossedCenter)
+        XCTAssertLessThan(lowest, 2.2, "Low enough to stomp from a jump")
+        XCTAssertGreaterThan(highest, 4, "Out of reach the rest of the time")
     }
 
     func testMochiShrinksThenDisappears() {
@@ -184,7 +347,7 @@ final class StageTests: XCTestCase {
             }
             let hidden = all.indices.filter { !reached.contains($0) && cells[$0] != nil }
             XCTAssertEqual(hidden, stage.towers, "\(stage.id)")
-            for key in stage.drops + [stage.summit] + [stage.secret].compactMap({ $0 }) {
+            for key in stage.drops + [stage.summit] + [stage.secret, stage.chief?.surface].compactMap({ $0 }) {
                 XCTAssertTrue(reached.contains(key), "\(stage.id) \(key)")
             }
         }
@@ -240,7 +403,40 @@ final class StageTests: XCTestCase {
         var available = 0
         for course in Stage.courses.sorted(by: { $0.price < $1.price }) {
             XCTAssertLessThanOrEqual(course.price, available)
-            available += 3
+            available += BerryBook.Berry.allCases.count
+        }
+    }
+
+    func testEveryCourseHasAllFourBerrySources() throws {
+        let previous = SaveFile.current
+        let domain = "MunyuTests.Berries"
+        let store = try XCTUnwrap(UserDefaults(suiteName: domain))
+        store.removePersistentDomain(forName: domain)
+        SaveFile.current = SaveFile(id: 1, store: store)
+        defer {
+            SaveFile.current = previous
+            store.removePersistentDomain(forName: domain)
+        }
+        XCTAssertEqual(BerryBook.limit, 20)
+        for stage in Stage.courses {
+            let world = CandyIsland(stage)
+            let secret = try XCTUnwrap(stage.secret, stage.name)
+            let pad = stage.surfaces[secret]
+            XCTAssertEqual(pad.candy, .macaron(0xffd24f), stage.name)
+            XCTAssertNotNil(world.secretBerry.parent, stage.name)
+            XCTAssertEqual(world.secretBerry.simdPosition, pad.center.at(pad.height + 1.25), stage.name)
+            XCTAssertNotEqual(secret, stage.summit, stage.name)
+            XCTAssertFalse(stage.foes.isEmpty, stage.name)
+            switch stage.goal {
+            case .berry:
+                XCTAssertNotNil(world.goalBerry.parent, stage.name)
+                XCTAssertTrue(world.goalBerry.isHidden, stage.name)
+                XCTAssertEqual(world.goalBerry.simdPosition, world.finish.at(world.arena.height + 1.25), stage.name)
+            case .king:
+                XCTAssertTrue(world.arena.contains(world.kingStart), stage.name)
+            case .none:
+                XCTFail(stage.name)
+            }
         }
     }
 
@@ -252,7 +448,7 @@ final class StageTests: XCTestCase {
         XCTAssertFalse(BerryBook.award(.foes, .ice, in: store))
         XCTAssertTrue(BerryBook.award(.goal, .island, in: store))
         XCTAssertEqual(BerryBook.total(in: store), 2)
-        XCTAssertEqual(BerryBook.row(.ice, in: store), "○🍓○")
+        XCTAssertEqual(BerryBook.row(.ice, in: store), "○🍓○○")
         store.removePersistentDomain(forName: "StageTests")
     }
 
@@ -260,7 +456,7 @@ final class StageTests: XCTestCase {
         let store = UserDefaults(suiteName: "StageTests")!
         store.removePersistentDomain(forName: "StageTests")
         store.set(0b101, forKey: "stars.night")
-        XCTAssertEqual(BerryBook.row(.night, in: store), "🍓○🍓")
+        XCTAssertEqual(BerryBook.row(.night, in: store), "🍓○🍓○")
         XCTAssertEqual(BerryBook.total(in: store), 2)
         store.set(3, forKey: "islandDew")
         store.set(3, forKey: "islandKing")
@@ -367,7 +563,7 @@ final class SaveFileTests: XCTestCase {
   func testErasingForgetsTheRunButKeepsTheSettings() {
     let file = files[0]
     for id in Stage.ID.allCases {
-      for name in ["Dew", "Lives", "Guards", "King"] { file.store.set(1, forKey: id.rawValue + name) }
+      for name in ["Dew", "Lives", "Guards", "King", "Chief", "Carried"] { file.store.set(1, forKey: id.rawValue + name) }
       BerryBook.award(.foes, id, in: file.store)
     }
     Story.finish(Story.opening, in: file.store)
@@ -377,6 +573,8 @@ final class SaveFileTests: XCTestCase {
     for key in settings { file.store.set(1, forKey: key) }
     file.erase()
     XCTAssertTrue(file.isEmpty)
+    XCTAssertNil(file.store.object(forKey: "iceChief"))
+    XCTAssertNil(file.store.object(forKey: "iceCarried"))
     XCTAssertNil(file.savedAt)
     XCTAssertEqual(BerryBook.total(in: file.store), 0)
     XCTAssertEqual(BerryBook.opening(in: file.store), .hub)
@@ -392,6 +590,44 @@ final class StoryTests: XCTestCase {
     store.removePersistentDomain(forName: "StoryTests")
   }
   override func tearDown() { store.removePersistentDomain(forName: "StoryTests") }
+
+  @MainActor
+  func testFirstCaptionWaitsForTheCourseToRender() throws {
+    let previous = SaveFile.current
+    let muted = Feedback.shared.quiet
+    SaveFile.current = SaveFile(id: 1, store: store)
+    defer {
+      SaveFile.current = previous
+      Feedback.shared.quiet = muted
+    }
+    Story.finish(Story.opening)
+    let scene = try XCTUnwrap(
+      UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let window = UIWindow(windowScene: scene)
+    window.rootViewController = UIViewController()
+    let view = IslandView(stage: .ice, muted: true)
+    view.frame = window.bounds
+    view.setup()
+    let panel = try XCTUnwrap(view.subviews.compactMap { $0 as? StoryPanel }.first)
+    let cover = try XCTUnwrap(view.subviews.last)
+    // Simulate a first frame that takes longer than the entire fade.
+    RunLoop.main.run(until: Date() + 0.7)
+    XCTAssertEqual(cover.alpha, 1)
+    XCTAssertTrue(panel.isHidden)
+    XCTAssertEqual(panel.shown, 0)
+
+    window.makeKeyAndVisible()
+    window.rootViewController?.view.addSubview(view)
+    defer { view.removeFromSuperview(); window.isHidden = true }
+    let deadline = Date() + 8
+    while panel.shown == 0 && Date() < deadline { RunLoop.main.run(until: Date() + 0.01) }
+    XCTAssertEqual(cover.alpha, 0)
+    XCTAssertFalse(panel.isHidden)
+    XCTAssertGreaterThan(panel.shown, 0, "Captions still advance when muted")
+    panel.skip?()
+    XCTAssertTrue(panel.isHidden)
+    XCTAssertNil(Story.due(at: .ice))
+  }
 
   func testOpeningComesFirstAndOnlyOnce() {
     XCTAssertNil(Story.due(at: .island, in: store), "The castle tells the opening first")
@@ -421,7 +657,7 @@ final class StoryTests: XCTestCase {
     for course in Stage.courses {
       for berry in BerryBook.Berry.allCases { BerryBook.award(berry, course.id, in: store) }
     }
-    XCTAssertEqual(Story.due(at: .hub, in: store)?.id, "homecoming")
+    XCTAssertEqual(Story.due(at: .hub, in: store)?.id, Story.homecoming.id)
     XCTAssertEqual(Story.colour(in: store), 1, accuracy: 0.001)
   }
 
@@ -607,8 +843,7 @@ final class FeedbackTests: XCTestCase {
       guard let clip = audio as? AVAudioPlayer, clip.isPlaying else { return nil }
       return clip.url?.lastPathComponent
     }
-    // The first sound waits for all the others to be prepared.
-    RunLoop.main.run(until: Date() + 1.5)
+    // Request the very first sound before the other effects have been prepared.
     feedback.clang()
     XCTAssertEqual(playing(), "kan.mp3")
     feedback.stomp()

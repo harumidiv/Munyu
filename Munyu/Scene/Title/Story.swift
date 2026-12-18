@@ -8,7 +8,7 @@ struct Beat {
     case castle, spire, throne, garden, hero, duo
     case painting(Stage.ID)
     /// Places every course has.
-    case finish, target
+    case finish, target, chief
   }
   enum Cue { case none, kingLands, theft, hop, squeeze, homecoming }
 
@@ -31,7 +31,7 @@ enum Story {
     id: "opening",
     beats: [
       .init(shot: .castle, text: "ここは むにゅ王国。\n地面も お城も、みんな やわらか。"),
-      .init(shot: .spire, text: "やわらかさの ひみつは、\nお城に実る 15個の「むにゅの実」。"),
+      .init(shot: .spire, text: "やわらかさの ひみつは、\nお城に実る \(BerryBook.limit)個の「むにゅの実」。"),
       .init(
         shot: .throne, speaker: .king, text: "ふにゃふにゃなんて 大きらいだ！\n世界じゅう カチコチにしてやる！",
         cue: .kingLands),
@@ -53,44 +53,54 @@ enum Story {
     ])
 
   static let homecoming = Tale(
-    id: "homecoming",
+    // Players who brought home all 15 berries before the chiefs came hear it again at 20.
+    id: "homecoming\(BerryBook.limit)",
     beats: [
-      .init(shot: .spire, text: "15個の むにゅの実が、\nぜんぶ お城に かえってきた！", cue: .homecoming),
+      .init(shot: .spire, text: "\(BerryBook.limit)個の むにゅの実が、\nぜんぶ お城に かえってきた！", cue: .homecoming),
       .init(shot: .castle, text: "王国は もとどおり、\nどこまでも やわらか。"),
       .init(shot: .hero, speaker: .munyu, text: "ありがとう！\nまた いっしょに あそぼうね。", cue: .hop),
     ])
 
   /// What went wrong in each course, and what will put it right.
   static func arrival(_ id: Stage.ID) -> Tale? {
-    let beats: [Beat]
+    var beats: [Beat]
+    let warning: String
     switch id {
     case .hub: return nil
     case .island:
+      warning = "花畑の 赤い印に 急降下するよ！"
       beats = [
         .init(shot: .finish, text: "やわらかい風を おくる 風車。\nカチコチ王が 鍵をかけて、止めてしまった。"),
         .init(shot: .target, text: "金のしずくを 5つ集めると、\n風車の前に 王が あらわれる！"),
       ]
     case .jelly:
+      warning = "ハサミを上げたら 着地の波に注意！"
       beats = [
         .init(shot: .finish, text: "滝のゼリーが かたまりかけて、\nむにゅの実が てっぺんに とじこめられた。"),
         .init(shot: .target, text: "ピンクの輪に 5回着地して、\n滝の ぷるぷるを 目ざめさせよう！"),
       ]
     case .ice:
+      warning = "雪原をすべって 一直線に体当たり！"
       beats = [
         .init(shot: .finish, text: "ふわふわの 雪山は、\n王のせいで カチコチの 氷の坂に。"),
         .init(shot: .target, text: "旗の間を 5か所 すべりぬけて、\nふもとの むにゅの実を とかしだそう！"),
       ]
     case .chocolate:
+      warning = "頭の炎が 消えたら チャンス！"
       beats = [
         .init(shot: .finish, text: "王は 火口に ふたをして、\nむにゅの実を とじこめた。"),
         .init(shot: .target, text: "外まわりの 5つの封印を 踏み割れば、\n火口の ふたが ひらく！"),
       ]
     case .night:
+      warning = "真ん中の星に 舞い降りてくるよ！"
       beats = [
         .init(shot: .finish, text: "星空に うかぶ 天空城。\nカチコチ王の、さいごの かくれ家。"),
         .init(
           shot: .finish, speaker: .king, text: "よく来たな、ふにゃふにゃウサギ！\n月のしずく 5つが あつまるものか！"),
       ]
+    }
+    if let chief = Stage.named(id).chief {
+      beats.append(.init(shot: .chief, text: "むにゅの実を守る「\(chief.name)」。\n\(warning)"))
     }
     return Tale(id: "arrival.\(id.rawValue)", beats: beats)
   }
@@ -176,12 +186,13 @@ final class StoryPanel: UIView {
   private let card = UIView(), name = UILabel(), words = UILabel(), mark = UILabel()
   private let leave = UIButton(type: .system)
   private let bars = [UIView(), UIView()]
-  private var line = Babble("", by: .none)
+  private var line: Babble?
+  private var reading: Task<Void, Never>?
   private var text = ""
-  private var shown = 0
+  private(set) var shown = 0
   private var began = 0.0
   /// The card slides in before anyone speaks.
-  static let pause = 0.3
+  private static let pause = 0.3
   var finished: Bool { shown >= text.count }
 
   override init(frame: CGRect) {
@@ -233,12 +244,25 @@ final class StoryPanel: UIView {
     return true
   }
 
-  /// Returns the line to be spoken, or nil when VoiceOver reads the caption.
-  func show(_ beat: Beat) -> Babble? {
+  func show(_ beat: Beat, prepared: Task<Feedback.Reading, Never>, feedback: Feedback) {
+    stopReading()
+    feedback.endSpeech()
     text = beat.text
-    line = Babble(text, by: beat.speaker)
-    began = CACurrentMediaTime()
     write(UIAccessibility.isVoiceOverRunning ? text.count : 0)
+    if !finished {
+      let earliest = CACurrentMediaTime() + Self.pause
+      reading = Task { [weak self] in
+        let voice = await prepared.value
+        guard let self, !Task.isCancelled else { return }
+        // A cold audio device can take longer than the card animation.
+        // Start both clocks together, even in that case.
+        self.line = voice.line
+        self.began = max(earliest, CACurrentMediaTime())
+        if self.window != nil, UIApplication.shared.applicationState == .active {
+          feedback.speak(voice, at: self.began)
+        }
+      }
+    }
     name.text = beat.speaker.rawValue
     name.isHidden = beat.speaker == .none
     name.backgroundColor = tint(beat.speaker == .king ? 0x604484 : 0xee5f86)
@@ -257,19 +281,27 @@ final class StoryPanel: UIView {
     ) { self.mark.transform = CGAffineTransform(translationX: 0, y: 4) }
     setNeedsLayout()
     UIAccessibility.post(notification: .screenChanged, argument: card)
-    return finished ? nil : line
   }
 
   /// Writes the caption in step with the voice, by the clock rather than by
   /// frames, as a slow frame does not slow the sound.
   func follow() {
-    guard !finished else { return }
-    let time = CACurrentMediaTime() - began - Self.pause
+    guard !finished, let line else { return }
+    let time = CACurrentMediaTime() - began
     let count = line.spoken(at: time)
     if count > shown { write(count) }
   }
 
-  func finish() { write(text.count) }
+  func stopReading() {
+    reading?.cancel()
+    reading = nil
+    line = nil
+  }
+
+  func finish() {
+    stopReading()
+    write(text.count)
+  }
 
   private func write(_ count: Int) {
     shown = count

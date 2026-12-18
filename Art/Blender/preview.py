@@ -86,6 +86,16 @@ def render(sheet):
         place('Collectibles/MunyuBerry',-.94,-.395,3.13,.73,-.18)
         place('Collectibles/Drop',-.131,-.345,2.936,.65,.34)
         width,height,angle = 8.59,1.33,.517
+    elif sheet=='Residents':
+        for i,(chief,foe) in enumerate([('HoneyBee','Sprout'),('SodaCrab','SodaFish'),
+                                        ('Walrus','Penguin'),('LavaDrake','EmberPudding'),
+                                        ('MoonOwl','Comet')]):
+            x = (i-2)*2.75
+            place('Enemies/'+chief,x,2.1,.27 if i in (0,4) else 0,
+                  [1.24,1.22,1.15,1.23,1.17][i],.31 if i<2 else -.31)
+            place('Enemies/'+foe,x,-2,.37 if i in (1,4) else 0,1.15,.42 if i<2 else -.42)
+        width,height,angle = 14.2,1.06,.54
+        scene.render.resolution_y = 584
     elif sheet=='Platforms':
         for i,name in enumerate(['Pudding','Macaron','Foam','Slime','Jelly','Wax','WaxCracked']):
             x = (i-1)*2.43 if i<3 else (i-4.5)*2.36
@@ -115,5 +125,5 @@ def render(sheet):
 if not bpy.app.background:
     raise RuntimeError('Use --background')
 output.mkdir(parents=True,exist_ok=True)
-for sheet in sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else ['Cast','Village','Platforms']:
+for sheet in sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else ['Cast','Village','Platforms','Residents']:
     render(sheet)

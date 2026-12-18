@@ -19,7 +19,7 @@ struct SaveFile: Identifiable, Equatable {
   private static func belongs(_ key: String) -> Bool {
     key == "stage" || key == "savedAt" || key.hasPrefix("stars.") || key.hasPrefix("story.")
       || Stage.ID.allCases.contains { id in
-        ["Dew", "Lives", "Guards", "King"].contains { key == id.rawValue + $0 }
+        ["Dew", "Lives", "Guards", "King", "Chief", "Carried"].contains { key == id.rawValue + $0 }
       }
   }
   private var keys: [String] { store.dictionaryRepresentation().keys.filter(Self.belongs) }

@@ -71,6 +71,8 @@ struct ContentView: View {
     }
     .statusBarHidden()
     .task {
+      // Prepare the players during launch, before either game can be selected.
+      Feedback.shared.quiet = quiet
       // The consent dialogs need a window that is already on screen.
       try? await Task.sleep(for: .seconds(1))
       AppOpenAdManager.shared.start()
@@ -174,6 +176,8 @@ private struct StairView: UIViewRepresentable {
 // Starting a player or the haptic engine activates the audio session, which can
 // block for a while. Everything below `queue` is only touched on that queue.
 final class Feedback: @unchecked Sendable {
+  static let shared = Feedback()
+
   /// Set and read on the main thread.
   var quiet = false {
     didSet { if quiet && !oldValue { queue.async { self.silence(); self.hush() } } }
@@ -188,33 +192,50 @@ final class Feedback: @unchecked Sendable {
   private var speech: AVAudioPlayer?
 
   /// Sounds that stand apart from the three materials, by their waveform.
-  private enum Cue: Int, CaseIterable { case shell = 4, metal, charge, footstep, squish, stomp }
-  private static func key(_ material: Int, _ phase: Int) -> Int { phase * 3 + material }
+  private enum Cue: Int { case shell = 4, metal, charge, footstep, squish, stomp }
 
   init() {
     queue.async {
       if CHHapticEngine.capabilitiesForHardware().supportsHaptics {
         self.engine = try? CHHapticEngine()
+        self.engine?.playsHapticsOnly = true
         self.engine?.isAutoShutdownEnabled = true
+        try? self.engine?.start()
       }
-      for phase in 0...Cue.squish.rawValue {
-        // Only the footsteps and the four basic gestures differ by material.
-        for m in 0...(phase < 4 || phase == Cue.footstep.rawValue ? 2 : 0) {
-          let clip = try? AVAudioPlayer(data: Self.wave(m, phase))
-          clip?.prepareToPlay()
-          self.clips[Self.key(m, phase)] = clip
-        }
-      }
-      // The recordings are louder than the synthesized sounds.
-      for (cue, name, volume) in [(Cue.metal, "kan", Float(0.5)), (.stomp, "monyu", 0.6)] {
-        guard let url = Bundle.main.url(forResource: name, withExtension: "mp3"),
-          let clip = try? AVAudioPlayer(contentsOf: url)
-        else { continue }
-        clip.volume = volume
-        clip.prepareToPlay()
-        self.clips[Self.key(0, cue.rawValue)] = clip
-      }
+      self.warm(0, 0)
     }
+  }
+
+  // Yield between clips so the first action can jump ahead of the rest of the bank.
+  private func warm(_ material: Int, _ phase: Int) {
+    guard phase <= Cue.stomp.rawValue else { return }
+    queue.async {
+      _ = self.clip(material, phase)
+      let varies = phase < 4 || phase == Cue.footstep.rawValue
+      if varies && material < 2 { self.warm(material + 1, phase) }
+      else { self.warm(0, phase + 1) }
+    }
+  }
+
+  private func clip(_ material: Int, _ phase: Int) -> AVAudioPlayer? {
+    let key = phase * 3 + material
+    if let cached = clips[key] { return cached }
+    let player: AVAudioPlayer?
+    let cue = Cue(rawValue: phase)
+    if (cue == .metal || cue == .stomp),
+      let url = Bundle.main.url(forResource: cue == .metal ? "kan" : "monyu", withExtension: "mp3"),
+      let recording = try? AVAudioPlayer(contentsOf: url)
+    {
+      recording.volume = cue == .metal ? 0.5 : 0.6
+      player = recording
+    } else if phase <= Cue.squish.rawValue {
+      player = try? AVAudioPlayer(data: Self.wave(material, phase))
+    } else {
+      return nil
+    }
+    player?.prepareToPlay()
+    clips[key] = player
+    return player
   }
 
   func rush() { play(2, 0, cue: .charge) }
@@ -227,7 +248,7 @@ final class Feedback: @unchecked Sendable {
   func footstep(_ material: Int, strength: Float, pan: Float) {
     guard !quiet else { return }
     queue.async {
-      guard let clip = self.clips[Self.key(material, Cue.footstep.rawValue)] else { return }
+      guard let clip = self.clip(material, Cue.footstep.rawValue) else { return }
       self.stepAudio = clip
       clip.currentTime = 0
       clip.volume = 0.32 + 0.2 * strength
@@ -310,16 +331,36 @@ final class Feedback: @unchecked Sendable {
 
   func stop() { queue.async { self.halt(); self.hush() } }
 
-  func speak(_ line: Babble, after delay: Double) {
-    let audible = !quiet
-    let due = CACurrentMediaTime() + delay
+  struct Reading {
+    let line: Babble
+    fileprivate let clip: AVAudioPlayer?
+  }
+
+  /// Converting kana and synthesizing a whole line must not hold up drawing
+  /// or the queue that plays and stops effects. Only playback uses the player after this.
+  @MainActor
+  static func prepareSpeech(_ beat: Beat, muted: Bool) -> Task<Reading, Never> {
+    let audible = !muted && !UIAccessibility.isVoiceOverRunning
+    return Task.detached(priority: .userInitiated) {
+      let line = Babble(beat.text, by: beat.speaker)
+      let clip = audible && !Task.isCancelled ? try? AVAudioPlayer(data: line.wave()) : nil
+      clip?.prepareToPlay()
+      return Reading(line: line, clip: clip)
+    }
+  }
+
+  func speak(_ reading: Reading, at due: Double) {
+    guard !quiet, let clip = reading.clip else { return }
     queue.async {
       self.hush()
-      guard audible, let clip = try? AVAudioPlayer(data: line.wave()) else { return }
       self.speech = clip
-      clip.prepareToPlay()
-      // Shaping the voice takes a moment, which must not put it behind the caption.
-      clip.play(atTime: clip.deviceCurrentTime + max(0, due - CACurrentMediaTime()))
+      let delay = due - CACurrentMediaTime()
+      if delay > 0 {
+        clip.play(atTime: clip.deviceCurrentTime + delay)
+      } else if -delay < clip.duration {
+        clip.currentTime = -delay
+        clip.play()
+      }
     }
   }
 
@@ -335,8 +376,9 @@ final class Feedback: @unchecked Sendable {
   // MARK: On the queue
 
   private func silence() {
-    audio?.stop()
-    stepAudio?.stop()
+    // Keep the prepared players ready for the next gesture.
+    audio?.pause()
+    stepAudio?.pause()
   }
 
   private func hush() {
@@ -352,7 +394,7 @@ final class Feedback: @unchecked Sendable {
   private func perform(_ m: Int, _ phase: Int, cue: Cue?, audible: Bool) {
     halt()
     if audible {
-      audio = clips[cue.map { Self.key(0, $0.rawValue) } ?? Self.key(m, phase)]
+      audio = clip(cue == nil ? m : 0, cue?.rawValue ?? phase)
       audio?.currentTime = 0
       audio?.pan = phase == 3 ? 0.23 : -0.14
       audio?.play()
@@ -384,7 +426,7 @@ func tint(_ rgb: Int) -> UIColor {
 
 private final class Staircase: SCNView {
   private let models = FootingLibrary()
-  let fx = Feedback()
+  let fx = Feedback.shared
   var arrived: ((Int) -> Void)?
   var choice = -1 { didSet { if choice != oldValue && start == nil && jump == nil { rebuild() } } }
   private let cameraNode = SCNNode(), pet = SCNNode(), trail = SCNNode()
@@ -573,7 +615,8 @@ private final class Staircase: SCNView {
   }
 
   private func kind(_ i: Int) -> Int {
-    if choice >= 0 { return choice }
+    // A stored choice from elsewhere must still name one of the three materials.
+    if choice >= 0 { return min(choice, 2) }
     if platform(i) == .pudding { return 1 }
     if platform(i) == .foam || platform(i) == .wax { return 0 }
     return [i % 3, 0, 1, 1, 2, i % 3, i % 3][i / 30 % 7]
@@ -697,6 +740,21 @@ private final class Staircase: SCNView {
   }
   override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { cancel() }
   @objc private func cancel() {
+    // Settle a jump already in the air, so leaving the app mid-flight can
+    // neither save a missed jump nor lose a good one.
+    if jump != nil {
+      if missed {
+        index = 0
+        landingOffset = 0
+      } else {
+        landingOffset = plan.gap - travel
+        index += 1
+      }
+      landed = CACurrentMediaTime()
+      self.jump = nil
+      rebuild()
+      arrived?(index)
+    }
     start = nil
     jump = nil
     depth = 0
