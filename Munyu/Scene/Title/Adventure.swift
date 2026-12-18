@@ -1316,6 +1316,7 @@ final class IslandView: SCNView, SCNSceneRendererDelegate {
     floorID = key
     aftershocks[key] = nil
     y = s.height
+    let impact = -velocityY / 14
     velocityY = 0
     lastSurface = key
     lastSafeTime = time
@@ -1325,7 +1326,7 @@ final class IslandView: SCNView, SCNSceneRendererDelegate {
     flip = nil
     if let lesson = stage.lessons[key] { say(lesson, seconds: 5) }
     guard let candy = s.candy else {
-      fx.play(0, 0)
+      fx.land(.ground, strength: impact)
       return
     }
     if candy == .wax && broken.insert(key).inserted {
@@ -1333,7 +1334,7 @@ final class IslandView: SCNView, SCNSceneRendererDelegate {
       spray(.init(1, 0.86, 0.57), at: s.center.at(y + 0.04), shards: true)
       fx.crack()
     } else {
-      fx.play(candy.sound, 0)
+      fx.land(Feedback.Landing(candy), strength: impact)
       if candy == .foam { spray(.init(0.68, 0.94, 1), at: s.center.at(y), shards: false) }
     }
     if stage.id == .chocolate || stage.id == .jelly,
