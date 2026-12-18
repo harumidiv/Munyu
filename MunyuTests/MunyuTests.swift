@@ -474,7 +474,12 @@ final class JumpTrickTests: XCTestCase {
         XCTAssertEqual(chain.jump(pressed: 0, released: 0.1, landed: -5, running: true), 1)
         XCTAssertEqual(chain.jump(pressed: 1.1, released: 1.2, landed: 1, running: true), 2)
         XCTAssertEqual(chain.jump(pressed: 2.1, released: 2.2, landed: 2, running: true), 3)
-        XCTAssertEqual(chain.jump(pressed: 3.1, released: 3.2, landed: 3, running: true), 1)
+        // Somersaults keep coming while the timing holds…
+        XCTAssertEqual(chain.jump(pressed: 3.1, released: 3.2, landed: 3, running: true), 3)
+        XCTAssertEqual(chain.jump(pressed: 4.1, released: 4.2, landed: 4, running: true), 3)
+        // …and one late press starts the run over.
+        XCTAssertEqual(chain.jump(pressed: 5.6, released: 5.7, landed: 5, running: true), 1)
+        XCTAssertEqual(chain.jump(pressed: 6.1, released: 6.2, landed: 6, running: true), 2)
     }
 
     func testChainBreaks() {

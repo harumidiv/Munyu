@@ -2294,11 +2294,12 @@ struct JumpChain {
     count > 0 && pressed - landed < Self.window && now - pressed < Self.tap
   }
 
-  /// Returns which jump of the chain this is, from 1 to 3.
+  /// Returns which jump of the chain this is, from 1 to 3. Every well timed jump
+  /// after the second is another somersault, for as long as the timing holds.
   mutating func jump(pressed: Double, released: Double, landed: Double, running: Bool) -> Int {
-    let next = running && continues(pressed: pressed, at: released, landed: landed) ? count + 1 : 1
-    count = next % 3
-    return next
+    let timed = running && continues(pressed: pressed, at: released, landed: landed)
+    count = timed ? min(count + 1, 3) : 1
+    return count
   }
 }
 
