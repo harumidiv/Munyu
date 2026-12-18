@@ -457,7 +457,7 @@ private final class Staircase: SCNView {
   private let models = FootingLibrary()
   let fx = Feedback.shared
   var arrived: ((Int) -> Void)?
-  private let cameraNode = SCNNode(), pet = SCNNode(), trail = SCNNode()
+  private let cameraNode = SCNNode(), pet = SCNNode()
   private let rider = PogoRider()
   private var plan: JumpPlan { JumpPlan(step: index) }
   private var travel: Float = 0, landingOffset: Float = 0
@@ -562,9 +562,6 @@ private final class Staircase: SCNView {
     }
     root.addChildNode(prop)
     root.addChildNode(pet)
-    root.addChildNode(trail)
-    ball(trail, 0x69eac8, SCNVector3Zero, SCNVector3(0.09, 1, 0.09))
-    trail.isHidden = true
     pet.addChildNode(rider.node)
     rider.node.simdScale = .init(repeating: 0.78)
     pet.eulerAngles.y = 0.38
@@ -790,6 +787,9 @@ private final class Staircase: SCNView {
     drawFrame()
   }
 
+  /// Jumps at least this long are made with a somersault.
+  static let flipDistance: Float = 4.0
+
   @objc private func drawFrame() {
     let now = CACurrentMediaTime()
     let special = (index + 1) % 10 == 0 && !missed
@@ -802,7 +802,6 @@ private final class Staircase: SCNView {
         message.isHidden = false
         pet.position = SCNVector3(0, 0.68 - 5 * fall - 15 * fall * fall, -travel)
         pet.eulerAngles.x = -fall * 5
-        trail.isHidden = true
         if fall < 0.86 { return }
         index = 0
         missed = false
@@ -842,7 +841,9 @@ private final class Staircase: SCNView {
       press = 0.48 * exp(-age * [5, 4, 7][material]) * cos(age * [0, 25, 9][material])
     }
     let squash = jump == nil ? press : depth * max(0, 1 - t * 8)
-    let rise: Float = special ? [1.65, 0.44, 1.3, 0, 0.18, 2.5][surprise] : 0.62 + travel * 0.15
+    let flips = !special && jump != nil && travel >= Self.flipDistance
+    let rise: Float =
+      special ? [1.65, 0.44, 1.3, 0, 0.18, 2.5][surprise] : 0.62 + travel * 0.15 + (flips ? 0.35 : 0)
     let flight = travel * p
     let cameraTravel = (missed ? travel : plan.gap) * p
     let height: Float = 0.68 * p + arc * rise - squash * 0.62
@@ -855,7 +856,16 @@ private final class Staircase: SCNView {
       stretch * (1 + 0.024 * sin(Float(now.truncatingRemainder(dividingBy: 100)) * 3)),
       1 / sqrt(stretch))
     pet.position = SCNVector3(0, height, -flight + landingOffset * exp(-age * 15))
-    pet.eulerAngles.x = 0
+    pet.eulerAngles = SCNVector3(0, 0.38, 0)
+    if flips {
+      // One forward somersault around the belly, finished just before touchdown.
+      let s = min(1, u / 0.85)
+      let angle = -2 * Float.pi * s * s * (3 - 2 * s)
+      let turn = simd_quatf(angle: angle, axis: .init(1, 0, 0))
+      pet.simdOrientation = turn * pet.simdOrientation
+      let belly = SIMD3<Float>(0, 0.55, 0)
+      pet.simdPosition += belly - turn.act(belly)
+    }
     prop.isHidden = true
     if special && jump != nil {
       animateSurprise(t, progress: p)
@@ -863,16 +873,6 @@ private final class Staircase: SCNView {
     }
     if let step = steps[0] {
       models.deform(step, pressure: press, shadow: 1 - p)
-    }
-    trail.isHidden = special || material != 2 || t <= 0 || t > 0.71
-    if !trail.isHidden {
-      let dy = height + press * 0.62
-      let dz = -flight
-      trail.position = SCNVector3(0, height - dy / 2, dz / 2)
-      trail.eulerAngles.x = atan2(dz, dy)
-      trail.scale = SCNVector3(1 - t, sqrt(dy * dy + dz * dz) / 2, 1 - t)
-      trail.childNodes.first?.geometry?.firstMaterial?.diffuse.contents =
-        tint(palettes[index / 30 % 7][index % palettes[index / 30 % 7].count])
     }
     let d = max(1, Float(bounds.height / max(bounds.width, 1)) / 2.17)
     let target = SCNVector3(0, 1.05 + 0.68 * p, -0.65 - cameraTravel)
