@@ -852,4 +852,26 @@ final class FeedbackTests: XCTestCase {
     feedback.clang()
     XCTAssertNil(playing())
   }
+
+  func testDamageShakesHarderThanAnyGesture() throws {
+    let pattern = try Feedback.hurtPattern()
+    // Long enough to feel as a rumble, short enough not to blur into the next hit.
+    XCTAssertGreaterThan(pattern.duration, 0.3)
+    XCTAssertLessThan(pattern.duration, 0.6)
+  }
+
+  func testDamagePlaysItsSoundUnlessMuted() {
+    let feedback = Feedback()
+    func playing() -> Bool {
+      // The hurt sound lasts 0.17 s, so look while it is still going.
+      RunLoop.main.run(until: Date() + 0.05)
+      let audio = Mirror(reflecting: feedback).children.first { $0.label == "audio" }?.value
+      return (audio as? AVAudioPlayer)?.isPlaying ?? false
+    }
+    feedback.hurt()
+    XCTAssertTrue(playing())
+    feedback.quiet = true
+    feedback.hurt()
+    XCTAssertFalse(playing())
+  }
 }

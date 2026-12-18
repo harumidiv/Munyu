@@ -244,6 +244,45 @@ final class Feedback: @unchecked Sendable {
   func crack() { play(0, 2, cue: .shell) }
   func clang() { play(1, 2, cue: .metal) }
 
+  /// Taking damage: the hurt sound with a hard knock and a short, fading rumble,
+  /// stronger than any gesture so a hit is felt even with the sound off.
+  func hurt() {
+    let audible = !quiet
+    queue.async {
+      self.halt()
+      if audible { self.sound(self.clip(2, 2), pan: -0.14) }
+      guard let pattern = try? Self.hurtPattern() else { return }
+      self.vibrate(pattern)
+    }
+  }
+
+  static func hurtPattern() throws -> CHHapticPattern {
+    func event(
+      _ type: CHHapticEvent.EventType, _ intensity: Float, _ sharpness: Float, at time: Double,
+      for duration: Double = 0
+    ) -> CHHapticEvent {
+      CHHapticEvent(
+        eventType: type,
+        parameters: [
+          .init(parameterID: .hapticIntensity, value: intensity),
+          .init(parameterID: .hapticSharpness, value: sharpness),
+        ], relativeTime: time, duration: duration)
+    }
+    let rumble = 0.42
+    let fade = CHHapticParameterCurve(
+      parameterID: .hapticIntensityControl,
+      controlPoints: [
+        .init(relativeTime: 0, value: 1), .init(relativeTime: 0.12, value: 0.75),
+        .init(relativeTime: rumble, value: 0),
+      ], relativeTime: 0.02)
+    return try CHHapticPattern(
+      events: [
+        event(.hapticTransient, 1, 0.75, at: 0),
+        event(.hapticContinuous, 1, 0.2, at: 0.02, for: rumble),
+        event(.hapticTransient, 0.75, 0.45, at: 0.17),
+      ], parameterCurves: [fade])
+  }
+
   // A separate voice keeps the quiet taps from interrupting pickups and boss cues.
   func footstep(_ material: Int, strength: Float, pan: Float) {
     guard !quiet else { return }
@@ -393,13 +432,8 @@ final class Feedback: @unchecked Sendable {
 
   private func perform(_ m: Int, _ phase: Int, cue: Cue?, audible: Bool) {
     halt()
-    if audible {
-      audio = clip(cue == nil ? m : 0, cue?.rawValue ?? phase)
-      audio?.currentTime = 0
-      audio?.pan = phase == 3 ? 0.23 : -0.14
-      audio?.play()
-    }
-    guard let engine else { return }
+    if audible { sound(clip(cue == nil ? m : 0, cue?.rawValue ?? phase), pan: phase == 3 ? 0.23 : -0.14) }
+    guard engine != nil else { return }
     let events = (0..<[1, 12, 4, 3][phase]).map { i -> CHHapticEvent in
       let strength = [0.36, 0.12 + Double(i) * 0.05, 0.8, 0.85 - Double(i) * 0.28][phase]
       let delay = [0.0, 0.056, 0.024, 0.085][phase]
@@ -410,9 +444,22 @@ final class Feedback: @unchecked Sendable {
           .init(parameterID: .hapticSharpness, value: [0.16, 0.55, 0.29][m]),
         ], relativeTime: Double(i) * delay)
     }
+    guard let pattern = try? CHHapticPattern(events: events, parameters: []) else { return }
+    vibrate(pattern)
+  }
+
+  private func sound(_ clip: AVAudioPlayer?, pan: Float) {
+    audio = clip
+    audio?.currentTime = 0
+    audio?.pan = pan
+    audio?.play()
+  }
+
+  private func vibrate(_ pattern: CHHapticPattern) {
+    guard let engine else { return }
     do {
       try engine.start()
-      player = try engine.makePlayer(with: CHHapticPattern(events: events, parameters: []))
+      player = try engine.makePlayer(with: pattern)
       try player?.start(atTime: 0)
     } catch { player = nil }
   }

@@ -1495,7 +1495,7 @@ final class IslandView: SCNView, SCNSceneRendererDelegate {
     if y < -1.43 {
       if stage.scalding {
         lives -= 1
-        fx.play(2, 2)
+        fx.hurt()
         updateCombat()
         if lives == 0 {
           finish(.gameOver)
@@ -2264,7 +2264,7 @@ extension IslandView {
     lives -= 1
     updateCombat()
     if lives == 0 { finish(.gameOver) }
-    fx.play(2, 2)
+    fx.hurt()
     if complete { return }
     hearts.transform = CGAffineTransform(scaleX: 1.18, y: 1.18)
     UIView.animate(withDuration: 0.32) { self.hearts.transform = .identity }
